@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { ApiError, createHttpApi, isRouteUnavailable } from '../src/api/api.ts';
 import { createDemoApi } from '../src/mocks/demo-api.ts';
 import {
-    can, hasSecretField, isLlmKeyStatus, isNodeStatus, isOperation, isOperationCatalog, isOperationPage,
-    isPersonalStats, isRagConfig, isRagUpdateResult, isSession, ownerCapabilities, sessionCapabilities,
-    viewerCapabilities,
+    can, hasSecretField, isLlmKeyStatus, isLoginAgent, isLoginAgentList, isNodeStatus, isOperation,
+    isOperationCatalog, isOperationPage, isPersonalStats, isRagConfig, isRagUpdateResult, isSession,
+    ownerCapabilities, sessionCapabilities, viewerCapabilities,
 } from '../src/api/contract.ts';
 
 function memoryStorage() {
@@ -59,6 +59,21 @@ test('OpenAPI documents account routes, codes, idempotency and write-only key', 
     const stats = spec.paths['/me/stats'].get;
     assert.ok(stats.parameters.some(parameter => parameter.name === 'period' && parameter.required));
     assert.ok(stats.parameters.some(parameter => parameter.name === 'timezone' && parameter.required));
+});
+
+test('Login agent list accepts only HTTPS agent origins without hidden fields', () => {
+    assert.ok(isLoginAgent({ name: 'Север', url: 'https://agent1.localhost' }));
+    assert.ok(isLoginAgentList({ items: [{ name: 'Север', url: 'https://agent1.localhost' }] }));
+    assert.ok(isLoginAgentList({ items: [] }));
+    for (const value of [
+        null,
+        { name: '', url: 'https://agent1.localhost' },
+        { name: 'Север', url: 'http://agent1.localhost' },
+        { name: 'Север', url: 'https://user@agent1.localhost' },
+        { name: 'Север', url: 'https://agent1.localhost/path' },
+        { name: 'Север', url: 'https://agent1.localhost', token: 'secret' },
+    ]) assert.equal(isLoginAgent(value), false, JSON.stringify(value));
+    assert.equal(isLoginAgentList({ items: [{ name: 'Север', url: 'http://agent1.localhost' }] }), false);
 });
 
 test('Capabilities default to no owner rights for an old session response', () => {

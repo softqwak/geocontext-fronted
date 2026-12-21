@@ -53,6 +53,9 @@ export function createDemoApi(
     return {
         ...store,
         session,
+        async loginAgents() {
+            return [];
+        },
         async signIn() {
             storage.setItem(sessionKey, String(now() + 60 * 60 * 1000));
             return (await session())!;

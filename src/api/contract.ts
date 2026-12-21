@@ -15,6 +15,8 @@ export type Session = {
     demo?: boolean;
 };
 
+export type LoginAgent = { name: string; url: string };
+
 const noRights: Capabilities = { viewNode: false, manageNode: false, manageRag: false, manageKeys: false };
 export const ownerCapabilities: Capabilities = { viewNode: true, manageNode: true, manageRag: true, manageKeys: true };
 export const viewerCapabilities: Capabilities = { viewNode: true, manageNode: false, manageRag: false, manageKeys: false };
@@ -116,6 +118,21 @@ export function isSession(value: unknown): value is Session {
         && (value.capabilities === undefined || isCapabilities(value.capabilities))
         && (value.demo === undefined || typeof value.demo === 'boolean')
         && !hasSecretField(value);
+}
+export function isLoginAgent(value: unknown): value is LoginAgent {
+    if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim()
+        || typeof value.url !== 'string' || hasSecretField(value)) return false;
+    try {
+        const url = new URL(value.url);
+        return url.protocol === 'https:' && url.username === '' && url.password === ''
+            && url.pathname === '/' && url.search === '' && url.hash === '';
+    } catch {
+        return false;
+    }
+}
+
+export function isLoginAgentList(value: unknown): value is { items: LoginAgent[] } {
+    return isRecord(value) && Array.isArray(value.items) && value.items.every(isLoginAgent);
 }
 export type Content = {
     title: string;

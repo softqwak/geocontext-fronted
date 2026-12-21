@@ -1,16 +1,17 @@
 import {
     isStatus, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession,
     isPersonalStats, isNodeStatus, isRagConfig, isRagUpdateResult, isLlmKeyStatus, isOperationCatalog,
-    isOperation,
+    isOperation, isLoginAgentList,
 } from './contract.ts';
 import type {
     Content, Snapshot, Research, Hit, Mode, Material, RunSummary, Run, VersionRef, FormDefinition, ReportDefinition,
-    Session, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate, RagUpdateResult, LlmKeyInput,
+    Session, LoginAgent, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate, RagUpdateResult, LlmKeyInput,
     LlmKeyStatus, OperationDefinition, Operation,
 } from './contract.ts';
 
 export interface GeoContextApi {
     session(): Promise<Session | null>;
+    loginAgents(): Promise<LoginAgent[]>;
     signIn(): Promise<Session | void>;
     signOut(): Promise<void>;
     form(key?: VersionRef): Promise<FormDefinition>;
@@ -175,6 +176,9 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         async session() {
             const response = await send('/session');
             return response.status === 401 ? null : readJson(response, isSession);
+        },
+        async loginAgents() {
+            return (await readJson(await send('/session/agents'), isLoginAgentList)).items;
         },
         async signIn() {
             globalThis.location.assign('/api/v1/session/login');

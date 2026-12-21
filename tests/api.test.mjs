@@ -33,6 +33,20 @@ test('Demo uses only fixture URLs, never sends credentials, and clears its sessi
     assert.equal(storage.size, 0);
 });
 
+test('Login loads configured real agents from the backend', async () => {
+    const calls = [];
+    const real = createHttpApi(async (url, options) => {
+        calls.push(url);
+        assert.equal(options.method, 'GET');
+        assert.equal(options.credentials, 'same-origin');
+        return Response.json({ items: [{ name: 'Север', url: 'https://agent1.localhost' }] });
+    });
+    assert.deepEqual(await real.loginAgents(), [{ name: 'Север', url: 'https://agent1.localhost' }]);
+    assert.deepEqual(calls, ['/api/v1/session/agents']);
+    const invalid = createHttpApi(async () => Response.json({ items: [{ name: 'Тест', url: 'http://insecure' }] }));
+    await assert.rejects(() => invalid.loginAgents(), { status: 502, code: 'unsupported_response' });
+});
+
 test('Real API failure cannot trigger demo', async () => {
     const calls = [];
     const real = createHttpApi(async (url, options) => {

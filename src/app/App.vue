@@ -5,7 +5,7 @@ import { NAlert, NButton, NConfigProvider, darkTheme, ruRU } from 'naive-ui';
 import { ApiError } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
 import type { ResearchApi } from '../api/research-model.ts';
-import { sessionCapabilities, type Session } from '../api/contract.ts';
+import { sessionCapabilities, type LoginAgent, type Session } from '../api/contract.ts';
 import { useAppearance } from '../shared/settings.ts';
 const Workspace = defineAsyncComponent(() => import('../workspace/Workspace.vue'));
 
@@ -15,6 +15,7 @@ const router = useRouter();
 const { resolvedTheme, themeOverrides: theme } = useAppearance();
 const session = shallowRef<Session | null>(null);
 const loadingSession = ref(true);
+const agents = ref<LoginAgent[]>([]);
 const sessionError = ref('');
 const actionError = ref('');
 const busy = ref(false);
@@ -47,6 +48,27 @@ async function checkSession() {
         sessionError.value = message(error);
     } finally {
         loadingSession.value = false;
+    }
+}
+
+async function loadAgents() {
+    if (props.demo) return;
+    try {
+        agents.value = await props.api.loginAgents();
+    } catch {
+        agents.value = [];
+    }
+}
+
+function loginLink(agent: LoginAgent) {
+    return '/api/v1/session/login?agent=' + encodeURIComponent(agent.url);
+}
+
+function agentHost(url: string) {
+    try {
+        return new URL(url).host;
+    } catch {
+        return url;
     }
 }
 
@@ -118,6 +140,7 @@ watch([session, loadingSession, sessionError, () => route.name], ([current, load
 
 onMounted(async () => {
     if (route.name === 'authCallback') await completeSignIn();
+    if (!props.demo) await loadAgents();
     await checkSession();
 });
 </script>
@@ -139,12 +162,55 @@ onMounted(async () => {
         </section>
         <section v-else-if="!session" class="panel guest">
             <h1>Вход в кабинет</h1>
-            <p v-if="demo">Учебный сеанс открывает кабинет с синтетическими схемами.</p>
-            <p v-else>Войдите через вашего агента Cybercore.</p>
-            <n-button type="primary" :loading="busy" @click="signIn">
-                {{ demo ? 'Войти в демо' : 'Войти через Cybercore' }}
-            </n-button>
+            <template v-if="demo">
+                <p>Учебный сеанс открывает кабинет с синтетическими схемами.</p>
+                <n-button type="primary" :loading="busy" @click="signIn">Войти в демо</n-button>
+            </template>
+            <template v-else-if="agents.length">
+                <p>Войдите через вашего агента Cybercore по ссылке.</p>
+                <div class="agent-list">
+                    <a v-for="agent in agents" :key="agent.url" class="agent-link" :href="loginLink(agent)">
+                        <span class="agent-text">
+                            <span class="agent-name">{{ agent.name }}</span>
+                            <span class="agent-url">{{ agentHost(agent.url) }}</span>
+                        </span>
+                        <span class="agent-action">Войти</span>
+                    </a>
+                </div>
+            </template>
+            <template v-else>
+                <p>Войдите через вашего агента Cybercore.</p>
+                <n-button type="primary" :loading="busy" @click="signIn">Войти через Cybercore</n-button>
+            </template>
         </section>
         </main>
     </n-config-provider>
 </template>
+
+<style scoped>
+.agent-list { display: grid; gap: 8px; margin-top: 16px; }
+.agent-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+}
+.agent-link:hover, .agent-link:focus-visible { border-color: var(--primary); background: var(--hover); }
+.agent-text { display: grid; gap: 2px; min-width: 0; }
+.agent-name { font-weight: 600; }
+.agent-url { color: var(--muted); font-size: .92em; overflow-wrap: anywhere; }
+.agent-action {
+    flex: none;
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    background: var(--primary);
+    color: var(--primary-on);
+    font-weight: 600;
+}
+</style>

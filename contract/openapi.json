@@ -178,6 +178,24 @@
           "expiresAt"
         ]
       },
+      "LoginAgent": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://[^/?#]+/?$"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ]
+      },
       "FormDefinition": {
         "$ref": "./form.schema.json"
       },
@@ -1797,14 +1815,69 @@
         }
       }
     },
+    "/session/agents": {
+      "get": {
+        "operationId": "listLoginAgents",
+        "summary": "Получить агентов для входа",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Настроенные агенты Cybercore",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LoginAgent"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/session/login": {
       "get": {
         "operationId": "signIn",
-        "summary": "Открыть серверный вход Cybercore",
+        "summary": "Начать вход через агента Cybercore",
         "security": [],
+        "parameters": [
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "description": "URL настроенного агента; без параметра возвращается страница выбора агента",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
         "responses": {
+          "200": {
+            "description": "Страница выбора агента при входе без параметра agent",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "302": {
-            "description": "Переход к серверному входу",
+            "description": "Переход к входу выбранного агента",
             "headers": {
               "Location": {
                 "required": true,
