@@ -19,6 +19,7 @@ export type Settings = {
     width: number;
     inspector: number;
     height: number;
+    split: number;
     autoOpenDiagnostics: boolean;
     listView: ListView;
     defaultSort: string;
@@ -57,6 +58,7 @@ export const settingsDefaults: Settings = {
     width: 248,
     inspector: 268,
     height: 145,
+    split: 50,
     autoOpenDiagnostics: true,
     listView: 'auto',
     defaultSort: 'Изменено',
@@ -67,7 +69,7 @@ export const settingsDefaults: Settings = {
     diagnosticsTab: 'Запуски',
 };
 
-export const layoutKeys = ['left', 'right', 'bottom', 'width', 'inspector', 'height'] as const;
+export const layoutKeys = ['left', 'right', 'bottom', 'width', 'inspector', 'height', 'split'] as const;
 
 const storageKey = 'geocontext.settings.v1';
 const legacyLayoutKey = 'geocontext.layout.v1';
@@ -110,6 +112,7 @@ export function normalizeSettings(raw: unknown, base: Settings = settingsDefault
         width: integer(source.width, 210, 480, base.width),
         inspector: integer(source.inspector, 235, 480, base.inspector),
         height: integer(source.height, 85, 360, base.height),
+        split: integer(source.split, 25, 75, base.split),
         autoOpenDiagnostics: flag(source.autoOpenDiagnostics, base.autoOpenDiagnostics),
         listView,
         defaultSort: sort,
@@ -161,6 +164,7 @@ export function resetLayoutSettings() {
     settings.width = settingsDefaults.width;
     settings.inspector = settingsDefaults.inspector;
     settings.height = settingsDefaults.height;
+    settings.split = settingsDefaults.split;
 }
 
 function rgb(color: string) {
