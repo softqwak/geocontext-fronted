@@ -59,8 +59,8 @@ defineExpose({ filter, query });
 
 function statusLabel(study: ResearchStudy) {
     if (study.archived) return 'Архив';
-    if (study.latestSuccessfulRunId) return 'Есть отчёт';
-    return study.status === 'draft' ? 'Черновик' : 'Без отчёта';
+    if (study.latestSuccessfulRunId) return 'Есть результат';
+    return study.status === 'draft' ? 'Черновик' : 'Без результата';
 }
 
 function canEdit(study: ResearchStudy) {
@@ -198,8 +198,8 @@ async function confirmDelete() {
             </select>
             <select v-model="status" aria-label="Статус">
                 <option value="">Любой статус</option>
-                <option value="report">Есть отчёт</option>
-                <option value="draft">Без отчёта</option>
+                <option value="report">Есть результат</option>
+                <option value="draft">Без результата</option>
             </select>
             <router-link to="/research/new" class="card-action primary">
                 <Icon name="plus" :size="14" />Новое исследование
@@ -253,7 +253,7 @@ async function confirmDelete() {
                 <div class="research-row__actions">
                     <router-link v-if="study.latestSuccessfulRunId" class="small-btn"
                         :to="{ name: 'result', params: { id: study.id, run: study.latestSuccessfulRunId } }"
-                        @click.stop>Открыть отчёт</router-link>
+                        @click.stop>Открыть утверждение</router-link>
                     <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
                         <template #trigger>
                             <button type="button" class="icon-btn" :disabled="busyId === study.id"
@@ -291,7 +291,7 @@ async function confirmDelete() {
                             </span>
                             <router-link v-if="run.state === 'succeeded'" class="small-btn"
                                 :to="{ name: 'result', params: { id: historyStudy!.id, run: run.id + ':' + run.version } }"
-                                @click="historyStudy = undefined">Открыть отчёт</router-link>
+                                @click="historyStudy = undefined">Открыть утверждение</router-link>
                         </div>
                         <div class="run-card__meta">
                             <AuthorChip :agent="run.executor" :signature="run.signature" compact />
@@ -305,7 +305,7 @@ async function confirmDelete() {
             @update:show="value => { if (!value) deleteTarget = undefined; }">
             <div v-if="deleteTarget" class="stack">
                 <p><strong>{{ deleteTarget.title || 'Без названия' }}</strong></p>
-                <p>Удалить исследование вместе с вопросами, запусками и отчётами? Материалы останутся в библиотеке.</p>
+                <p>Удалить исследование вместе с вопросами, запусками и результатами? Материалы останутся в библиотеке.</p>
                 <div class="actions">
                     <button type="button" class="small-btn small-btn--danger" @click="confirmDelete">Удалить</button>
                     <button type="button" class="small-btn" @click="deleteTarget = undefined">Отмена</button>

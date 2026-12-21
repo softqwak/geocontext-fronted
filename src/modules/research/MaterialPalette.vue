@@ -3,9 +3,10 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { NModal } from 'naive-ui';
 import type {
     AgentRef, Counterparty, MaterialVersion, Permissions, PolicyDraft, ResearchApi, ResearchQuestion,
+    Statement,
 } from '../../api/research-model.ts';
 import {
-    agentOf, fullPermissions, indexStatusLabels, materialKindLabels, rightLabels,
+    agentOf, fullPermissions, indexStatusLabels, materialKindLabels, rightLabels, statementContextOf,
 } from '../../api/research-model.ts';
 import { dateLabel } from '../../api/contract.ts';
 import AuthorChip from './AuthorChip.vue';
@@ -24,20 +25,24 @@ const emit = defineEmits<{
     close: [];
     addMaterial: [material: MaterialVersion];
     addQuestion: [question: ResearchQuestion];
+    addStatement: [statement: Statement];
     highlight: [value: { materials: MaterialVersion[]; question?: ResearchQuestion } | null];
     uploaded: [material: MaterialVersion];
 }>();
 
-const source = ref<'library' | 'counterparty'>('library');
+const source = ref<'library' | 'counterparty' | 'statements'>('library');
 const query = ref('');
-const kind = ref<'' | 'document' | 'geojson' | 'question'>('');
+const kind = ref<'' | 'document' | 'geojson' | 'question' | 'statement'>('');
 const mode = ref<'fulltext' | 'semantic'>('fulltext');
 const library = ref<MaterialVersion[]>([]);
 const counterparties = ref<Counterparty[]>([]);
+const statements = ref<Statement[]>([]);
 const libraryLoading = ref(false);
 const libraryError = ref('');
 const counterpartiesLoading = ref(false);
 const counterpartiesError = ref('');
+const statementsLoading = ref(false);
+const statementsError = ref('');
 const agent = ref<AgentRef>();
 const notice = ref('');
 let searchRequest = 0;
@@ -48,6 +53,10 @@ const previewMaterial = ref<MaterialVersion>();
 
 const questionShow = ref(false);
 const previewQuestion = ref<ResearchQuestion>();
+
+const statementShow = ref(false);
+const previewStatement = ref<Statement>();
+const previewStatementContext = computed(() => previewStatement.value ? statementContextOf(previewStatement.value) : undefined);
 
 const uploadShow = ref(false);
 const pendingFile = ref<File>();
@@ -84,8 +93,20 @@ async function loadCounterparties() {
     }
 }
 
+async function loadStatements() {
+    statementsLoading.value = true;
+    statementsError.value = '';
+    try {
+        statements.value = await props.api.statements();
+    } catch {
+        statementsError.value = 'Не удалось загрузить доступные утверждения.';
+    } finally {
+        statementsLoading.value = false;
+    }
+}
+
 async function reload() {
-    await Promise.all([loadLibrary(), loadCounterparties()]);
+    await Promise.all([loadLibrary(), loadCounterparties(), loadStatements()]);
 }
 
 watch([query, mode], () => {
@@ -100,13 +121,23 @@ onMounted(() => {
     void props.api.currentAgent().then(value => { agent.value = value; }).catch(() => {});
     void loadLibrary();
     void loadCounterparties();
+    void loadStatements();
 });
 
 const visibleLibrary = computed(() => library.value.filter(material => {
-    if (kind.value === 'question') return false;
+    if (kind.value === 'question' || kind.value === 'statement') return false;
     if (kind.value && material.kind !== kind.value) return false;
     return true;
 }));
+
+const visibleStatements = computed(() => {
+    if (kind.value && kind.value !== 'statement') return [];
+    const needle = query.value.trim().toLowerCase();
+    return statements.value.filter(statement => {
+        if (!needle) return true;
+        return (statement.title + ' ' + statement.text).toLowerCase().includes(needle);
+    });
+});
 
 function matchesQuery(text: string) {
     const needle = query.value.trim().toLowerCase();
@@ -121,10 +152,10 @@ function questionMatches(question: ResearchQuestion) {
 const visibleCounterparties = computed(() => counterparties.value.map(item => ({
     ...item,
     title: item.agent.name,
-    materials: kind.value === 'question'
+    materials: kind.value === 'question' || kind.value === 'statement'
         ? []
         : item.materials.filter(m => materialMatches(m) && (!kind.value || m.kind === kind.value)),
-    questions: kind.value === 'document' || kind.value === 'geojson'
+    questions: kind.value === 'document' || kind.value === 'geojson' || kind.value === 'statement'
         ? []
         : item.questions.filter(q => questionMatches(q)),
 })));
@@ -141,6 +172,12 @@ function dragQuestion(event: DragEvent, question: ResearchQuestion) {
     event.dataTransfer.effectAllowed = 'copy';
     event.dataTransfer.setData('application/x-geocontext-question', JSON.stringify(question));
     event.dataTransfer.setData('text/plain', question.text);
+}
+function dragStatement(event: DragEvent, statement: Statement) {
+    if (!event.dataTransfer) return;
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-geocontext-statement', JSON.stringify(statementContextOf(statement)));
+    event.dataTransfer.setData('text/plain', statement.title);
 }
 function highlightMaterial(material: MaterialVersion) {
     if (material.kind === 'geojson') emit('highlight', { materials: [material] });
@@ -167,6 +204,15 @@ function addQuestion(question: ResearchQuestion) {
     emit('addQuestion', question);
     questionShow.value = false;
     notice.value = 'Вопрос добавлен в исследование. Проверьте его позицию и политику.';
+}
+function showStatement(statement: Statement) {
+    previewStatement.value = statement;
+    statementShow.value = true;
+}
+function addStatement(statement: Statement) {
+    emit('addStatement', statement);
+    statementShow.value = false;
+    notice.value = 'Утверждение добавлено как контекст: перенесены только содержание и ссылки на исследования.';
 }
 
 function pickFile(event: Event) {
@@ -224,6 +270,8 @@ defineExpose({ refresh: reload, library, counterparties });
                 @click="source = 'library'">Моя библиотека</button>
             <button type="button" role="tab" :aria-selected="source === 'counterparty'"
                 @click="source = 'counterparty'">Контрагенты</button>
+            <button type="button" role="tab" :aria-selected="source === 'statements'"
+                @click="source = 'statements'">Утверждения</button>
         </div>
         <div class="palette-filters">
             <input v-model="query" type="search" aria-label="Поиск по названию и содержимому"
@@ -234,6 +282,7 @@ defineExpose({ refresh: reload, library, counterparties });
                     <option value="document">Документы</option>
                     <option value="geojson">GeoJSON</option>
                     <option value="question">Вопросы</option>
+                    <option value="statement">Утверждения</option>
                 </select>
                 <select v-if="source === 'library'" v-model="mode" aria-label="Способ поиска">
                     <option value="fulltext">Полнотекстовый</option>
@@ -301,7 +350,7 @@ defineExpose({ refresh: reload, library, counterparties });
             </article>
         </div>
 
-        <div v-else class="palette-body">
+        <div v-else-if="source === 'counterparty'" class="palette-body">
             <p v-if="notice" class="palette-notice" role="status">{{ notice }}</p>
             <p v-if="counterpartiesLoading" role="status">Загрузка контрагентов</p>
             <div v-else-if="counterpartiesError" class="palette-error" role="alert">
@@ -390,6 +439,60 @@ defineExpose({ refresh: reload, library, counterparties });
             </template>
         </div>
 
+        <div v-else class="palette-body">
+            <p v-if="notice" class="palette-notice" role="status">{{ notice }}</p>
+            <p v-if="selectedQuestionNumber">Добавление в выбранный вопрос {{ selectedQuestionNumber }} как контекста</p>
+            <small>В другое исследование переносятся только содержание утверждения и ссылки на исследования.</small>
+            <div class="palette-upload-row">
+                <button type="button" class="small-btn" :disabled="statementsLoading" @click="loadStatements">
+                    <Icon name="refresh-cw" :size="13" />Обновить
+                </button>
+            </div>
+            <p v-if="statementsLoading" role="status">Загрузка утверждений</p>
+            <div v-else-if="statementsError" class="palette-error" role="alert">
+                {{ statementsError }} <button type="button" @click="loadStatements">Повторить</button>
+            </div>
+            <p v-else-if="!visibleStatements.length" class="palette-empty">Доступных утверждений не найдено.</p>
+            <article v-for="statement in visibleStatements" :key="statement.id + ':' + statement.version" class="palette-item">
+                <span class="palette-grip" draggable="true" role="button" tabindex="0"
+                    :aria-label="'Перетащить утверждение ' + statement.title"
+                    title="Перетащить утверждение к вопросу" @dragstart="dragStatement($event, statement)">
+                    <Icon name="sliders-horizontal" :size="14" />
+                </span>
+                <div class="palette-item__body">
+                    <div class="palette-item__title">
+                        <button type="button" class="link-btn" @click="showStatement(statement)">
+                            <Icon name="circle-check" :size="14" />
+                            {{ statement.title }}
+                        </button>
+                        <span class="palette-item__version">ред. {{ statement.version }}</span>
+                    </div>
+                    <p class="statement-context-excerpt">{{ statement.text }}</p>
+                    <div class="palette-item__meta">
+                        <span>исследований: {{ statementContextOf(statement).researchLinks.length }}</span>
+                    </div>
+                    <div class="palette-item__attribution">
+                        <AuthorChip v-for="author in statement.authors" :key="author.did"
+                            :agent="agentOf(author)" :role="author.role"
+                            :signature="statement.signatures.find(s => s.signerDid === author.did)" compact />
+                        <PolicyBadge :policy="statement.policy" :rights="statement.rights" :status="statement.status" compact />
+                    </div>
+                    <div class="palette-item__actions">
+                        <button type="button" class="small-btn" @click="showStatement(statement)">Предпросмотр</button>
+                        <router-link class="small-btn" :to="'/statement/' + statement.id + '/' + statement.version">
+                            Открыть утверждение
+                        </router-link>
+                        <button type="button" class="small-btn small-btn--primary"
+                            :disabled="!selectedQuestionId"
+                            :title="selectedQuestionId ? 'Добавить утверждение как контекст вопроса' : 'Сначала выберите вопрос'"
+                            @click="addStatement(statement)">
+                            <Icon name="plus" :size="13" />Добавить{{ selectedQuestionNumber ? ' в вопрос ' + selectedQuestionNumber : '' }}
+                        </button>
+                    </div>
+                </div>
+            </article>
+        </div>
+
         <n-modal :show="uploadShow" preset="card" title="Новый материал" style="width:min(620px,95vw)"
             @update:show="value => { if (!value) cancelUpload(); }">
             <div class="stack">
@@ -444,6 +547,36 @@ defineExpose({ refresh: reload, library, counterparties });
                         <Icon name="plus" :size="13" />Добавить вопрос
                     </button>
                     <button type="button" class="small-btn" @click="questionShow = false">Закрыть</button>
+                </div>
+            </div>
+        </n-modal>
+
+        <n-modal v-model:show="statementShow" preset="card" title="Утверждение как контекст" style="width:min(680px,95vw)">
+            <div v-if="previewStatement && previewStatementContext" class="stack">
+                <div>
+                    <strong>{{ previewStatement.title }}</strong>
+                    <small>редакция {{ previewStatement.version }}</small>
+                </div>
+                <p class="statement-context-full">{{ previewStatementContext.text }}</p>
+                <div class="statement-context-links">
+                    <strong>Ссылки на исследования</strong>
+                    <span v-if="!previewStatementContext.researchLinks.length">Ссылок нет.</span>
+                    <router-link v-for="link in previewStatementContext.researchLinks"
+                        :key="link.research.id + ':' + link.research.version"
+                        :to="'/research/' + link.research.id">
+                        {{ link.title || link.research.id }}, версия {{ link.research.version }}
+                    </router-link>
+                </div>
+                <p class="policy-note">В контекст другого исследования переносятся только это содержание и ссылки на исследования.</p>
+                <div class="actions">
+                    <button type="button" class="small-btn small-btn--primary"
+                        :disabled="!selectedQuestionId" @click="addStatement(previewStatement)">
+                        <Icon name="plus" :size="13" />Добавить контекст
+                    </button>
+                    <router-link class="small-btn" :to="'/statement/' + previewStatement.id + '/' + previewStatement.version">
+                        Открыть утверждение
+                    </router-link>
+                    <button type="button" class="small-btn" @click="statementShow = false">Закрыть</button>
                 </div>
             </div>
         </n-modal>

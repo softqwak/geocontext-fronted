@@ -174,9 +174,9 @@ function jump(issue: ReadinessIssue) {
                 </div>
                 <button v-if="lastReport" type="button" class="small-btn"
                     @click="emit('open-report', lastReport.runId + ':' + lastReport.version)">
-                    <Icon name="circle-check" :size="13" />Предыдущий отчёт
+                    <Icon name="circle-check" :size="13" />Предыдущее утверждение
                 </button>
-                <p v-else class="pulse-empty">Успешных отчётов пока нет.</p>
+                <p v-else class="pulse-empty">Успешных результатов пока нет.</p>
             </template>
             <template v-else-if="lastReport">
                 <div class="last-report">
@@ -203,11 +203,12 @@ function jump(issue: ReadinessIssue) {
                             <p v-for="change in divergence?.changes ?? []" :key="change.code + (change.question?.id ?? '')">
                                 {{ change.message }}
                             </p>
+                            <p>Проверьте утверждение: возможно, требуется его обновить.</p>
                         </div>
                     </div>
                     <button type="button" class="small-btn small-btn--primary"
                         @click="emit('open-report', lastReport.runId + ':' + lastReport.version)">
-                        Открыть отчёт
+                        Открыть утверждение
                     </button>
                 </div>
             </template>

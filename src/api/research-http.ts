@@ -8,14 +8,18 @@
 import { ApiError } from './api.ts';
 import { isRecord, type Session } from './contract.ts';
 import {
-    agentFromDid, cloneStudy, shortDid,
+    agentFromDid, buildStatementProposal, clonePolicy, cloneSignature, cloneStatement, cloneStatementContext,
+    cloneStatementSource, cloneStudy, computeStatementFreshness, shortDid, statementResultKeyId,
+    statementSourceFromReport,
     type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty,
     type CreateStudyInput, type DivergenceView, type MaterialContent, type MaterialKind,
     type MaterialVersion, type Permissions, type Policy, type PolicyDraft,
-    type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
+    type ProposeStatementInput, type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
     type ResearchReport, type ResearchRun, type ResearchStudy, type ResearchTemplate,
-    type Rights, type RunQuestionSnapshot, type RunState, type Signature, type StudyInput,
-    type StudySnapshot, type VersionRef,
+    type Rights, type RunQuestionSnapshot, type RunState, type Signature, type Statement,
+    type StatementContext, type StatementFreshness, type StatementMaterialRef, type StatementProposal,
+    type StatementResultCandidate, type StatementResultKey, type StatementResultSource, type StatementSnapshot,
+    type StudyInput, type StudySnapshot, type VersionRef,
 } from './research-model.ts';
 
 type Raw = Record<string, any>;
@@ -94,6 +98,87 @@ function mapAuthor(raw: Raw): Author {
     };
 }
 
+function mapStatementContext(raw: Raw): StatementContext {
+    const links = Array.isArray(raw.researchLinks) ? raw.researchLinks : [];
+    return {
+        id: String(raw.id ?? raw.statement?.id ?? ''),
+        version: Number(raw.version ?? raw.statement?.version ?? 1),
+        title: String(raw.title ?? ''),
+        text: String(raw.text ?? ''),
+        researchLinks: links.map((item: Raw) => ({
+            research: isRecord(item.research) ? mapAddress(item.research) : mapAddress(item),
+            title: String(item.title ?? ''),
+        })),
+    };
+}
+
+function mapStatementMaterialRef(raw: Raw): StatementMaterialRef {
+    const material = isRecord(raw.material) ? mapAddress(raw.material) : { id: '', version: 1 };
+    return {
+        fragment: String(raw.fragment ?? ''),
+        material,
+        title: String(raw.title ?? raw.materialTitle ?? ''),
+        kind: raw.kind === 'geojson' || raw.materialKind === 'geojson' ? 'geojson' : 'document',
+        authors: Array.isArray(raw.authors) ? raw.authors.map(mapAuthor) : Array.isArray(raw.materialAuthors) ? raw.materialAuthors.map(mapAuthor) : [],
+        authorDid: String(raw.authorDid ?? raw.materialAuthorDid ?? ''),
+        signature: mapSignature(isRecord(raw.signature) ? raw.signature : isRecord(raw.materialSignature) ? raw.materialSignature : {}),
+        policy: mapPolicy(isRecord(raw.policy) ? raw.policy : isRecord(raw.materialPolicy) ? raw.materialPolicy : {}),
+    };
+}
+
+function mapStatementSource(raw: Raw): StatementResultSource {
+    const research = isRecord(raw.research) ? raw.research : {};
+    const question = isRecord(raw.question) ? raw.question : {};
+    const run = isRecord(raw.run) ? raw.run : {};
+    const result = isRecord(raw.result) ? raw.result : {};
+    const researchPolicy = mapPolicy(isRecord(research.policy) ? research.policy : {});
+    const executorDid = String(run.executorDid ?? result.executorDid ?? '');
+    const runExecutor = isRecord(run.executor) ? run.executor : undefined;
+    const resultExecutor = isRecord(result.executor) ? result.executor : undefined;
+    const executorName = String(runExecutor?.name ?? resultExecutor?.name ?? '');
+    const resultExecutorDid = String(result.executorDid ?? executorDid);
+    const resultExecutorName = String(resultExecutor?.name ?? (executorName || shortDid(resultExecutorDid)));
+    return {
+        research: {
+            id: String(research.id ?? ''),
+            version: Number(research.version ?? 1),
+            title: String(research.title ?? ''),
+            policy: researchPolicy,
+        },
+        question: {
+            id: String(question.id ?? ''),
+            version: Number(question.version ?? 1),
+            text: String(question.text ?? ''),
+            authors: Array.isArray(question.authors) ? question.authors.map(mapAuthor) : [],
+        },
+        run: {
+            id: String(run.id ?? ''),
+            version: Number(run.version ?? 1),
+            number: Number(run.number ?? 0),
+            startedAt: String(run.startedAt ?? ''),
+            completedAt: typeof run.completedAt === 'string' ? run.completedAt : null,
+            executorDid,
+            executor: { did: executorDid, name: executorName || shortDid(executorDid) },
+        },
+        result: {
+            id: String(result.id ?? ''),
+            version: Number(result.version ?? 1),
+            createdAt: String(result.createdAt ?? ''),
+            executorDid: resultExecutorDid,
+            executor: {
+                did: resultExecutorDid,
+                name: resultExecutorName,
+            },
+            signature: isRecord(result.signature) ? mapSignature(result.signature) : undefined,
+        },
+        status: (raw.status as AnswerStatus) ?? 'insufficient_data',
+        confidence: Number(raw.confidence ?? 0),
+        confidenceExplanation: String(raw.confidenceExplanation ?? ''),
+        answer: String(raw.answer ?? ''),
+        evidence: Array.isArray(raw.evidence) ? raw.evidence.map(mapStatementMaterialRef) : [],
+    };
+}
+
 function mapContent(raw: Raw): MaterialContent {
     const content = isRecord(raw.content) ? raw.content : {};
     const kind: MaterialKind = content.kind === 'geojson' ? 'geojson' : 'document';
@@ -128,6 +213,8 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     const runReportAddresses = new Map<string, Address>();
     const runVersions = new Map<string, Address>();
     const reportCache = new Map<string, ResearchReport>();
+    const statementCache = new Map<string, Statement>();
+    const statementVersionCache = new Map<string, number>();
     // В API v2 нет избранного и архива подписанных исследований: это локальные
     // предпочтения интерфейса, не отправляемые на сервер.
     const localFlags = new Map<string, { favorite?: boolean; archived?: boolean }>();
@@ -286,6 +373,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             homeDid: String(raw.homeDid ?? ''),
             text: String(content.text ?? ''),
             materials: materialList,
+            statements: Array.isArray(content.statements) ? content.statements.map(mapStatementContext) : [],
             authors: mapAuthors(raw),
             editorDid: raw.editorDid ?? null,
             signatures: mapSignatures(raw),
@@ -401,6 +489,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 text: String(item.text ?? ''),
                 authors,
                 policy: mapPolicy(item.policy ?? {}),
+                statements: Array.isArray(item.statements) ? item.statements.map(mapStatementContext) : undefined,
                 materials: (Array.isArray(item.materials) ? item.materials : []).map((material: Raw) => ({
                     id: String(material.material?.id ?? ''),
                     version: Number(material.material?.version ?? 1),
@@ -545,6 +634,156 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         return report;
     }
 
+    function mapStatementRaw(raw: Raw): Statement {
+        const content = isRecord(raw.content) ? raw.content : {};
+        const key = isRecord(raw.key) ? raw.key : { id: raw.id, version: raw.version ?? 1 };
+        const sourceResults = Array.isArray(content.results) ? content.results : Array.isArray(raw.results) ? raw.results : [];
+        const id = String(key.id ?? raw.id ?? '');
+        const version = Number(key.version ?? raw.version ?? 1);
+        const homeDid = String(raw.homeDid ?? '');
+        const authors = mapAuthors(raw);
+        const names = new Map(authors.map(author => [author.did, author.name ?? '']));
+        const results = sourceResults.map((item: Raw) => {
+            const mapped = mapStatementSource(item);
+            mapped.question.authors = mapped.question.authors.map(author => ({
+                ...author,
+                name: author.name || names.get(author.did) || agentName(author.did),
+            }));
+            mapped.evidence = mapped.evidence.map(evidence => ({
+                ...evidence,
+                authors: evidence.authors.map(author => ({
+                    ...author,
+                    name: author.name || names.get(author.did) || agentName(author.did),
+                })),
+                authorDid: evidence.authorDid || evidence.authors[0]?.did || '',
+                signature: evidence.signature.signerDid
+                    ? evidence.signature
+                    : {
+                        signerDid: evidence.authorDid || evidence.authors[0]?.did || '',
+                        role: 'author', signedAt: '',
+                        algorithm: 'ES256', keyId: '', scheme: 'did:cybercore',
+                        payloadHash: '', signature: '', verified: false,
+                    },
+            }));
+            mapped.run.executor = { did: mapped.run.executorDid, name: mapped.run.executor.name || agentName(mapped.run.executorDid) };
+            mapped.result.executor = { did: mapped.result.executorDid, name: mapped.result.executor.name || agentName(mapped.result.executorDid) };
+            mapped.research.title = mapped.research.title || String(item.researchTitle ?? '');
+            return mapped;
+        });
+        return {
+            id,
+            version,
+            homeDid,
+            title: String(content.title ?? raw.title ?? ''),
+            text: String(content.text ?? raw.text ?? ''),
+            results,
+            authors,
+            editorDid: raw.editorDid ?? null,
+            signatures: mapSignatures(raw),
+            policy: mapPolicy(raw.policy ?? {}),
+            rights: mapRights(raw.rights ?? {}),
+            status: raw.status === 'draft' ? 'draft' : 'signed',
+            createdAt: String(raw.createdAt ?? ''),
+            updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+            previous: isRecord(raw.previous) ? mapAddress(raw.previous) : null,
+            derivedFrom: isRecord(raw.derivedFrom) ? mapAddress(raw.derivedFrom) : null,
+            etag: raw.etag ?? undefined,
+        };
+    }
+
+    function rememberStatement(raw: Raw, headerEtag?: string): Statement {
+        const mapped = mapStatementRaw(raw);
+        if (headerEtag && !mapped.etag) mapped.etag = headerEtag;
+        statementCache.set(idKey(mapped), mapped);
+        statementVersionCache.set(mapped.id, Math.max(statementVersionCache.get(mapped.id) ?? 0, mapped.version));
+        return mapped;
+    }
+
+    async function getRawStatement(ref: Address): Promise<Raw> {
+        const { data } = await json<Raw>('/statements/' + encodeURIComponent(ref.id) + '/' + ref.version);
+        return data;
+    }
+
+    async function resolveStatementAddress(ref: Address | string): Promise<Address> {
+        if (typeof ref !== 'string') return { id: ref.id, version: ref.version };
+        const [rawId, rawVersion] = ref.split(':');
+        if (rawVersion) return { id: rawId, version: Number(rawVersion) };
+        const known = statementVersionCache.get(rawId);
+        if (known) return { id: rawId, version: known };
+        const listItems = await listStatements();
+        const found = listItems.find(item => item.id === rawId);
+        if (!found) throw new ApiError(404, 'not_found');
+        return { id: found.id, version: found.version };
+    }
+
+    async function listStatements(): Promise<Statement[]> {
+        return paginate('/statements', { scope: 'accessible', limit: '100' }, item => {
+            const mapped = mapStatementRaw(item);
+            statementCache.set(idKey(mapped), mapped);
+            statementVersionCache.set(mapped.id, Math.max(statementVersionCache.get(mapped.id) ?? 0, mapped.version));
+            return mapped;
+        });
+    }
+
+    async function statementFreshnessFor(statement: Statement): Promise<StatementFreshness> {
+        let studies: ResearchStudy[] = [];
+        try { studies = await list(); } catch { studies = []; }
+        return computeStatementFreshness(statement, studies.map(study => ({
+            id: study.id,
+            version: study.version,
+            title: study.title,
+            view: study.rights?.permissions?.view !== false,
+        })));
+    }
+
+    async function statementSnapshotFor(statement: Statement): Promise<StatementSnapshot> {
+        return {
+            data: cloneStatement(statement),
+            etag: statement.etag || ('"' + statement.version + '"'),
+            freshness: await statementFreshnessFor(statement),
+        };
+    }
+
+    async function materialPoliciesFor(report: ResearchReport): Promise<Record<string, Policy>> {
+        const refs = new Map<string, Address>();
+        for (const answer of report.answers) {
+            for (const evidence of answer.evidence) {
+                refs.set(idKey(evidence.material), evidence.material);
+            }
+        }
+        const policies: Record<string, Policy> = {};
+        for (const [key, ref] of refs) {
+            try {
+                const material = await getMaterial(ref);
+                policies[key] = clonePolicy(material.policy);
+            } catch { /* материал может быть скрыт политикой */ }
+        }
+        return policies;
+    }
+
+    async function statementSourcesForReport(
+        report: ResearchReport,
+        answers: ReportAnswer[],
+        run?: ResearchRun,
+    ): Promise<StatementResultSource[]> {
+        let study: ResearchStudy | undefined;
+        try { study = (await api.get(report.researchId)).data; } catch { study = undefined; }
+        if (study && study.rights?.permissions?.view === false) throw new ApiError(404, 'not_found');
+        const materialPolicies = await materialPoliciesFor(report);
+        return answers.map(answer => {
+            const source = statementSourceFromReport(report, answer, {
+                researchPolicy: study?.policy,
+                run,
+                materialPolicies,
+            });
+            source.question.authors = source.question.authors.map(author => ({
+                ...author,
+                name: author.name || agentName(author.did),
+            }));
+            return source;
+        });
+    }
+
     const runCacheNumbers = new Map<string, number>();
 
     async function getRawRun(ref: Address): Promise<Raw> {
@@ -651,10 +890,16 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 currentRaw = response;
                 currentEtag = headerEtag || response.etag || currentEtag;
             }
+            const oldStatements = (old.statements ?? []).map(cloneStatementContext);
+            const newStatements = (source.statements ?? []).map(cloneStatementContext);
             const textChanged = old.text !== source.text;
-            if (textChanged) {
+            const statementsChanged = JSON.stringify(oldStatements) !== JSON.stringify(newStatements);
+            if (textChanged || statementsChanged) {
+                const payload: Raw = {};
+                if (textChanged) payload.text = source.text;
+                if (statementsChanged) payload.statements = newStatements;
                 const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version,
-                    'PUT', { text: source.text }, { 'If-Match': currentEtag! });
+                    'PUT', payload, { 'If-Match': currentEtag! });
                 await saveQuestionResponse(response.data, response.etag);
             }
             const sameIds = oldRefs.length === newRefs.length
@@ -711,6 +956,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                     text: question.text,
                     materials: question.materials.map(material => ({ id: material.id, version: material.version })),
                 };
+                if (question.statements?.length) payload.statements = question.statements.map(cloneStatementContext);
                 const explicitPolicy = question.policy.origin.kind === 'author_explicit'
                     || JSON.stringify(question.policy.permissions) !== JSON.stringify(currentResearchPolicy.permissions);
                 if (explicitPolicy) payload.policy = { permissions: question.policy.permissions };
@@ -1151,6 +1397,117 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                             if (isRecord(geo) && geo.type === 'FeatureCollection' && Array.isArray(geo.features)) {
                                 features.push(...geo.features);
                             }
+                        }
+                    } catch { /* источник недоступен */ }
+                }
+            }
+            return { type: 'FeatureCollection', features };
+        },
+        async statements() {
+            return listStatements();
+        },
+        async statement(ref) {
+            const address = await resolveStatementAddress(ref);
+            const cached = statementCache.get(idKey(address));
+            let statement: Statement;
+            if (cached) {
+                statement = cached;
+            } else {
+                const raw = await getRawStatement(address);
+                statement = rememberStatement(raw);
+            }
+            return statementSnapshotFor(statement);
+        },
+        async statementCandidates() {
+            const studies = await list();
+            const candidates: StatementResultCandidate[] = [];
+            for (const summary of studies) {
+                if (summary.rights?.permissions?.view === false) continue;
+                let study: ResearchStudy;
+                try { study = (await api.get(summary.id)).data; } catch { continue; }
+                let runList: ResearchRun[] = [];
+                try { runList = await api.runs(summary.id); } catch { runList = []; }
+                for (const run of runList) {
+                    if (run.state !== 'succeeded' || !run.report) continue;
+                    let report: ResearchReport;
+                    try { report = await getReportByAddress(run.report); } catch { continue; }
+                    const materialPolicies = await materialPoliciesFor(report);
+                    for (const answer of report.answers) {
+                        const source = statementSourceFromReport(report, answer, {
+                            researchPolicy: study.policy,
+                            run,
+                            materialPolicies,
+                        });
+                        const resultKey: StatementResultKey = {
+                            run: { id: source.run.id, version: source.run.version },
+                            question: { id: source.question.id, version: source.question.version },
+                        };
+                        candidates.push({
+                            key: statementResultKeyId(resultKey),
+                            resultKey,
+                            source: cloneStatementSource(source),
+                        });
+                    }
+                }
+            }
+            return candidates;
+        },
+        async statementProposalForResult(runRef) {
+            const report = await api.report(runRef);
+            const run = await api.run({ id: report.runId, version: report.run?.version ?? 1 }).catch(() => undefined);
+            const sources = await statementSourcesForReport(report, report.answers, run);
+            return buildStatementProposal(sources, null, new Date().toISOString());
+        },
+        async proposeStatement(input: ProposeStatementInput) {
+            if (!input.results.length) throw new ApiError(422, 'validation_failed');
+            if (input.basedOn) await api.statement(input.basedOn);
+            const sources: StatementResultSource[] = [];
+            const seen = new Set<string>();
+            for (const key of input.results) {
+                const keyId = statementResultKeyId(key);
+                if (seen.has(keyId)) continue;
+                seen.add(keyId);
+                const run = await api.run(key.run).catch(() => undefined);
+                const report = await api.report(key.run.id + ':' + key.run.version);
+                const answer = report.answers.find(item => item.question.id === key.question.id
+                    && item.question.version === key.question.version)
+                    ?? report.answers.find(item => item.question.id === key.question.id);
+                if (!answer) throw new ApiError(404, 'not_found');
+                const built = await statementSourcesForReport(report, [answer], run);
+                sources.push(...built);
+            }
+            return buildStatementProposal(sources, input.basedOn ?? null, new Date().toISOString());
+        },
+        async acceptStatementProposal(proposal: StatementProposal, policyDraft?: PolicyDraft) {
+            const payload: Raw = {
+                title: proposal.title,
+                text: proposal.text,
+                results: proposal.results.map(cloneStatementSource),
+                ...(proposal.basedOn ? { basedOn: { id: proposal.basedOn.id, version: proposal.basedOn.version } } : {}),
+            };
+            if (policyDraft) payload.policy = { permissions: { ...policyDraft.permissions } };
+            const response = await json<Raw>('/statements', 'POST', payload, { 'Idempotency-Key': newKey() });
+            const body = response.data;
+            const rawStatement = isRecord(body.statement) ? body.statement as Raw : body;
+            const statement = rememberStatement(rawStatement, response.etag);
+            return statementSnapshotFor(statement);
+        },
+        async exportStatement(ref, format) {
+            const snapshot = await api.statement(ref);
+            if (format === 'json') return snapshot.data;
+            const features: unknown[] = [];
+            const seen = new Set<string>();
+            for (const source of snapshot.data.results) {
+                for (const evidence of source.evidence) {
+                    const key = idKey(evidence.material);
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    if (evidence.kind !== 'geojson') continue;
+                    try {
+                        const content = await api.materialContent(evidence.material);
+                        const geo = content.geoJson;
+                        if (isRecord(geo) && geo.type === 'FeatureCollection' && Array.isArray(geo.features)) {
+                            features.push(...geo.features);
                         }
                     } catch { /* источник недоступен */ }
                 }

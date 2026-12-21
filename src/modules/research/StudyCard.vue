@@ -8,7 +8,7 @@ import { favoriteActionLabel, researchAction } from './actions.ts';
 const props = defineProps<{ item: Research; materials?: Material[]; renaming: boolean; busy: boolean }>();
 const name = defineModel<string>({ required: true });
 const emit = defineEmits<{ action: [label: string]; apply: []; cancel: []; menu: [event: MouseEvent] }>();
-const status = computed(() => props.item.archived ? 'Архив' : props.item.latestSuccessfulRunId ? 'Есть отчёт' : 'Черновик');
+const status = computed(() => props.item.archived ? 'Архив' : props.item.latestSuccessfulRunId ? 'Есть результат' : 'Черновик');
 const statusIcon = computed(() => props.item.archived ? 'archive' as const
     : props.item.latestSuccessfulRunId ? 'circle-check' as const : 'file-text' as const);
 const question = computed(() => {

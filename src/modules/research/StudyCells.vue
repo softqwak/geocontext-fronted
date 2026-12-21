@@ -21,7 +21,7 @@ const emit = defineEmits<{ action: [label: string]; apply: []; cancel: []; menu:
         @keydown.esc="emit('cancel')" @blur="!busy && emit('cancel')" />
     <router-link v-else class="study-title" :title="item.title" :to="{ name: 'editor', params: { id: item.key.id } }">{{ item.title }}</router-link>
     <span v-if="columns.includes('Статус')" class="status-text" :class="{ success: item.latestSuccessfulRunId && !item.archived, archived: item.archived }">
-        {{ item.archived ? 'Архив' : item.latestSuccessfulRunId ? 'Есть отчёт' : 'Черновик' }}
+        {{ item.archived ? 'Архив' : item.latestSuccessfulRunId ? 'Есть результат' : 'Черновик' }}
     </span>
     <span v-if="columns.includes('Мат.')" title="Материалы">{{ item.materials.length }}</span>
     <span v-if="columns.includes('Вер.')" title="Версия">{{ item.key.version }}</span>

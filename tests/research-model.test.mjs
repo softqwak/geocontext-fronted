@@ -5,6 +5,7 @@ import { createDemoResearchApi, createUnavailableResearchApi } from '../src/mock
 import { createHttpResearchApi } from '../src/api/research-http.ts';
 import {
     cloneStudy, fullPermissions, launchBlockReason, policyLabel, questionStatus, readinessIssues,
+    statementContextOf,
 } from '../src/api/research-model.ts';
 
 function memory() {
@@ -209,6 +210,115 @@ test('Readiness gates launch with fieldErrors, failures keep previous report and
     assert.equal(divergence.hasRuns, true);
     assert.equal(divergence.diverged, true);
     assert.ok(divergence.changes.length > 0);
+});
+
+test('Statement references several results with different policies and warns when research changes', async () => {
+    const { research } = await fixture();
+    const list = await research.statements();
+    const seed = list.find(item => item.id === 'statement-boundary-orion');
+    assert.ok(seed);
+    assert.equal(seed.status, 'signed');
+    assert.equal(seed.policy.fixed, true);
+    assert.equal(seed.results.length, 2);
+    assert.equal(new Set(seed.results.map(source => source.research.id)).size, 2);
+    const boundarySource = seed.results.find(source => source.research.id === 'boundary');
+    const orionSource = seed.results.find(source => source.research.id === 'orion-review');
+    assert.ok(boundarySource && orionSource);
+    assert.equal(boundarySource.research.policy.permissions.supplement, true);
+    assert.equal(orionSource.research.policy.permissions.supplement, false);
+    assert.ok(boundarySource.question.id && boundarySource.run.id && boundarySource.result.id);
+    assert.ok(boundarySource.evidence.length > 0);
+    assert.ok(boundarySource.evidence[0].material.id && boundarySource.evidence[0].signature.signerDid);
+
+    const snapshot = await research.statement('statement-boundary-orion');
+    assert.equal(snapshot.freshness.outdated, true);
+    assert.ok(snapshot.freshness.reasons.some(reason =>
+        reason.code === 'research_changed' && reason.research.id === 'boundary' && reason.currentVersion === 5));
+    assert.match(snapshot.freshness.reasons[0].message, /Требуется обновить утверждение/i);
+
+    const context = statementContextOf(snapshot.data);
+    assert.equal(context.id, snapshot.data.id);
+    assert.equal(context.version, snapshot.data.version);
+    assert.equal(context.text, snapshot.data.text);
+    assert.equal(context.researchLinks.length, 2);
+    assert.deepEqual(Object.keys(context).sort(), ['id', 'researchLinks', 'text', 'title', 'version']);
+});
+
+test('Statements are created only by accepting a proposal, stay immutable and update as a new version', async () => {
+    const { research } = await fixture();
+    const before = (await research.statements()).length;
+    const proposal = await research.statementProposalForResult('demo-run');
+    assert.equal(proposal.results.length, 3);
+    assert.ok(proposal.sourceKeys.length === 3);
+    assert.ok(proposal.text.includes('Зелёная зона'));
+    assert.equal((await research.statements()).length, before, 'statement is not generated automatically');
+
+    const accepted = await research.acceptStatementProposal(proposal, {
+        permissions: { view: true, use: true, derive: false, supplement: false },
+    });
+    assert.equal(accepted.data.version, 1);
+    assert.equal(accepted.data.status, 'signed');
+    assert.equal(accepted.data.policy.fixed, true);
+    assert.equal(accepted.data.policy.permissions.supplement, false);
+    assert.equal(accepted.data.signatures[0].role, 'author');
+    assert.equal(accepted.data.results.length, 3);
+    assert.equal(accepted.data.previous, null);
+
+    const updateProposal = await research.proposeStatement({
+        results: accepted.data.results.map(source => ({
+            run: { id: source.run.id, version: source.run.version },
+            question: { id: source.question.id, version: source.question.version },
+        })),
+        basedOn: { id: accepted.data.id, version: accepted.data.version },
+    });
+    assert.equal(updateProposal.results.length, 3);
+    const updated = await research.acceptStatementProposal(updateProposal);
+    assert.equal(updated.data.id, accepted.data.id);
+    assert.equal(updated.data.version, 2);
+    assert.equal(updated.data.previous.version, 1);
+    assert.equal(updated.data.policy.fixed, true);
+    assert.equal(updated.data.policy.permissions.supplement, false);
+    assert.ok(updated.data.signatures.length > accepted.data.signatures.length);
+
+    const oldVersion = await research.statement({ id: accepted.data.id, version: 1 });
+    assert.equal(oldVersion.data.version, 1);
+    assert.equal(oldVersion.data.title, accepted.data.title);
+    assert.equal((await research.statements()).length, before + 1);
+});
+
+test('Statement proposal can combine results from different studies and be attached as lightweight context', async () => {
+    const { research } = await fixture();
+    const candidates = await research.statementCandidates();
+    const boundaryCandidate = candidates.find(item => item.source.research.id === 'boundary');
+    const orionCandidate = candidates.find(item => item.source.research.id === 'orion-review');
+    assert.ok(boundaryCandidate && orionCandidate);
+    const proposal = await research.proposeStatement({
+        results: [boundaryCandidate.resultKey, orionCandidate.resultKey],
+    });
+    assert.equal(proposal.results.length, 2);
+    assert.equal(new Set(proposal.results.map(source => source.research.id)).size, 2);
+    const accepted = await research.acceptStatementProposal(proposal);
+    const context = statementContextOf(accepted.data);
+
+    const park = await research.get('park');
+    const question = park.data.questions.find(item => item.id === 'q-park-3');
+    assert.ok(question);
+    assert.ok(readinessIssues(park.data).length > 0);
+    question.statements = [context];
+    assert.equal(readinessIssues(park.data).length, 0, 'statement context counts as a source for readiness');
+    const saved = await research.save('park', inputOf(park.data), park.etag);
+    const savedQuestion = saved.data.questions.find(item => item.id === 'q-park-3');
+    assert.equal(savedQuestion.statements.length, 1);
+    assert.deepEqual(Object.keys(savedQuestion.statements[0]).sort(), ['id', 'researchLinks', 'text', 'title', 'version']);
+    assert.equal(savedQuestion.statements[0].text, accepted.data.text);
+    assert.equal(savedQuestion.statements[0].researchLinks.length, 2);
+    assert.equal(JSON.stringify(savedQuestion.statements[0]).includes('evidence'), false);
+
+    const json = await research.exportStatement({ id: accepted.data.id, version: accepted.data.version }, 'json');
+    assert.equal(json.id, accepted.data.id);
+    const geo = await research.exportStatement({ id: accepted.data.id, version: accepted.data.version }, 'geojson');
+    assert.equal(geo.type, 'FeatureCollection');
+    assert.ok(geo.features.length > 0);
 });
 
 test('Upload signs a material with a frozen policy and validates files', async () => {
@@ -438,6 +548,79 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
 
     const agent = await api.currentAgent();
     assert.equal(agent.did, 'did:cybercore:alice');
+});
+
+test('HTTP v2 adapter maps statements, freshness and acceptance requests', async () => {
+    const calls = [];
+    const researchId = '11111111-1111-4111-8111-111111111111';
+    const statementId = '77777777-7777-4777-8777-777777777777';
+    const acceptedId = '88888888-8888-4888-8888-888888888888';
+    const materialRaw = rawObject({
+        key: { id: '33333333-3333-4333-8333-333333333333', version: 1 }, type: 'material',
+        content: { kind: 'geojson', title: 'Слой.geojson', mediaType: 'application/geo+json', geoJson: { type: 'FeatureCollection', features: [] } },
+    });
+    const researchRaw = rawObject({
+        key: { id: researchId, version: 2 },
+        content: { title: 'Тест', questions: [] },
+    });
+    const sourceRaw = {
+        research: { id: researchId, version: 1, title: 'Тест', policy: researchRaw.policy },
+        question: { id: '22222222-2222-4222-8222-222222222222', version: 1, text: 'Вопрос?', authors: researchRaw.authors },
+        run: { id: '55555555-5555-4555-8555-555555555555', version: 1, number: 1, startedAt: '2026-12-21T09:10:00Z', executorDid: researchRaw.homeDid },
+        result: { id: '66666666-6666-4666-8666-666666666666', version: 1, createdAt: '2026-12-21T09:11:00Z', executorDid: researchRaw.homeDid },
+        status: 'answered', confidence: 0.8, confidenceExplanation: 'Подтверждено.', answer: 'Ответ.',
+        evidence: [{
+            fragment: 'Фрагмент', material: { id: materialRaw.key.id, version: 1 }, title: 'Слой.geojson', kind: 'geojson',
+            authors: materialRaw.authors, authorDid: materialRaw.homeDid, signature: materialRaw.signatures[0], policy: materialRaw.policy,
+        }],
+    };
+    const statementRaw = rawObject({
+        key: { id: statementId, version: 1 }, type: 'statement', etag: '"statement-etag"',
+        content: { title: 'Утверждение', text: 'Текст утверждения', results: [sourceRaw] },
+    });
+    const acceptedRaw = rawObject({
+        key: { id: acceptedId, version: 1 }, type: 'statement', etag: '"accepted-etag"',
+        content: { title: 'Новое утверждение', text: 'Новый текст', results: [sourceRaw] },
+    });
+    const request = async (url, init) => {
+        calls.push({ url, init });
+        const method = init.method;
+        if (url === '/api/v2/statements?scope=accessible&limit=100') return Response.json({ items: [statementRaw], nextCursor: null });
+        if (url === `/api/v2/statements/${statementId}/1`) return Response.json(statementRaw, { headers: { ETag: '"statement-etag"' } });
+        if (url === '/api/v2/statements' && method === 'POST') return Response.json(acceptedRaw, { status: 201, headers: { ETag: '"accepted-etag"' } });
+        if (url === '/api/v2/research?scope=accessible&limit=100') return Response.json({ items: [researchRaw], nextCursor: null });
+        return Promise.reject(new Error('Unexpected request ' + method + ' ' + url));
+    };
+    const api = createHttpResearchApi(request);
+    const list = await api.statements();
+    assert.equal(list[0].title, 'Утверждение');
+    assert.equal(list[0].results[0].research.id, researchId);
+    assert.equal(list[0].results[0].evidence[0].material.id, materialRaw.key.id);
+    assert.equal(list[0].results[0].evidence[0].policy.id, materialRaw.policy.id);
+
+    const snapshot = await api.statement(statementId);
+    assert.equal(snapshot.data.text, 'Текст утверждения');
+    assert.equal(snapshot.etag, '"statement-etag"');
+    assert.equal(snapshot.freshness.outdated, true);
+    assert.equal(snapshot.freshness.reasons[0].code, 'research_changed');
+
+    const proposal = {
+        id: 'proposal-1', title: 'Новое утверждение', text: 'Новый текст',
+        results: list[0].results,
+        sourceKeys: [{ run: { id: sourceRaw.run.id, version: 1 }, question: { id: sourceRaw.question.id, version: 1 } }],
+        createdAt: '2026-12-21T09:30:00Z', basedOn: null,
+    };
+    const accepted = await api.acceptStatementProposal(proposal, {
+        permissions: { view: true, use: true, derive: false, supplement: false },
+    });
+    assert.equal(accepted.data.id, acceptedId);
+    assert.equal(accepted.data.title, 'Новое утверждение');
+    const postCall = calls.find(call => call.url === '/api/v2/statements' && call.init.method === 'POST');
+    assert.ok(postCall.init.headers['Idempotency-Key']);
+    const body = JSON.parse(postCall.init.body);
+    assert.equal(body.results.length, 1);
+    assert.equal(body.results[0].research.id, researchId);
+    assert.deepEqual(body.policy.permissions, { view: true, use: true, derive: false, supplement: false });
 });
 
 test('Production research adapter can be explicitly unavailable', async () => {

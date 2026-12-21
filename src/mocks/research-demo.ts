@@ -6,15 +6,18 @@ import { ApiError } from '../api/api.ts';
 import type { Session } from '../api/contract.ts';
 import { parseGeo } from '../modules/map/geo.ts';
 import {
-    agentFromDid, cloneAuthor, cloneMaterial, clonePolicy, cloneQuestion, cloneStudy,
+    agentFromDid, buildStatementProposal, cloneAuthor, cloneMaterial, clonePolicy, cloneQuestion,
+    cloneSignature, cloneStatement, cloneStatementContext, cloneStatementSource, cloneStudy, computeStatementFreshness,
     confidencePercent, currentSignature, fullPermissions, issuesFromFieldErrors,
-    readinessIssues, runsNewestFirst,
+    readinessIssues, runsNewestFirst, statementResultKeyId, statementSourceFromReport,
     type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty,
     type CreateStudyInput, type DivergenceView, type MaterialContent, type MaterialKind,
     type MaterialVersion, type Permissions, type Policy, type PolicyDraft, type PolicyOrigin,
-    type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
+    type ProposeStatementInput, type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
     type ResearchReport, type ResearchRun, type ResearchStudy, type ResearchTemplate,
     type Rights, type RunQuestionSnapshot, type Signature, type SignatureRole,
+    type Statement, type StatementContext, type StatementFreshness, type StatementProposal,
+    type StatementResultCandidate, type StatementResultKey, type StatementResultSource, type StatementSnapshot,
     type StudyInput, type StudySnapshot, type PolicyDraft as DraftPolicy,
 } from '../api/research-model.ts';
 
@@ -26,6 +29,7 @@ type Database = {
     templates: ResearchTemplate[];
     runs: ResearchRun[];
     reports: ResearchReport[];
+    statements: Statement[];
 };
 
 const DB_KEY = 'geocontext.demo.research.v2';
@@ -221,12 +225,14 @@ function exampleMaterial(input: {
 function exampleQuestion(input: {
     id: string; version: number; homeDid: string; text: string; authors: Author[];
     signatures: Signature[]; policy: Policy; materials: MaterialVersion[];
+    statements?: StatementContext[];
     editorDid?: string | null; origin?: ResearchQuestion['origin']; derivedFrom?: Address | null;
     createdAt: string;
 }): ResearchQuestion {
     return {
         id: input.id, version: input.version, homeDid: input.homeDid, text: input.text,
         materials: input.materials.map(material => cloneMaterial(material)),
+        statements: input.statements?.map(cloneStatementContext),
         authors: input.authors.map(cloneAuthor), editorDid: input.editorDid ?? null,
         signatures: input.signatures.map(signature => ({ ...signature })),
         policy: clonePolicy(input.policy),
@@ -654,7 +660,44 @@ function examples(): Database {
         },
     ];
     const demoReportSignature = makeSignature(ME.did, 'author', day(12), 1, 'report-demo-run');
+    const orionReportAnswers: ReportAnswer[] = [{
+        question: { id: qMoon.id, version: qMoon.version }, position: 0, questionText: qMoon.text,
+        authors: qMoon.authors.map(cloneAuthor), status: 'answered', confidence: 0.78,
+        confidenceExplanation: 'Ограничения подтверждены водным и геодезическим материалами.',
+        answer: 'В водоохранной зоне запрещены сбросы и стоянка транспорта; береговая полоса открыта для общего пользования.',
+        evidence: [
+            {
+                fragment: 'Береговая полоса реки предназначена для общего пользования. В водоохранной зоне запрещены сбросы и стоянка транспорта.',
+                material: { id: 'doc-river', version: 1 },
+                materialTitle: 'Водоохранная полоса.md', materialKind: 'document',
+                materialAuthorDid: ORION.did, materialAuthors: [makeAuthor(ORION.did, 'author', day(5))],
+                materialSignature: makeSignature(ORION.did, 'author', day(5), 1, 'doc-river'),
+            },
+            {
+                fragment: 'Береговая линия, ширина полосы 20 м (GeoJSON).',
+                material: { id: 'geo-river', version: 1 },
+                materialTitle: 'Береговая линия.geojson', materialKind: 'geojson',
+                materialAuthorDid: ORION.did, materialAuthors: [makeAuthor(ORION.did, 'author', day(5))],
+                materialSignature: makeSignature(ORION.did, 'author', day(5), 1, 'geo-river'),
+            },
+        ],
+    }];
+    const orionReportSignature = makeSignature(ORION.did, 'author', day(13), 1, 'report-orion-run');
     const reports: ResearchReport[] = [{
+        id: 'report-orion-run', version: 1, homeDid: ORION.did,
+        runId: 'orion-run', run: { id: 'orion-run', version: 1 },
+        researchId: 'orion-review', research: { id: 'orion-review', version: 2 },
+        researchTitle: 'Обзор водоохранных ограничений', researchVersion: 2, runNumber: 1,
+        createdAt: day(13), executor: { ...ORION }, executorDid: ORION.did,
+        signature: orionReportSignature,
+        researchAuthors: [makeAuthor(ORION.did, 'author', day(5))],
+        summary: {
+            questionCount: 1, answeredCount: 1, averageConfidence: 0.78, evidenceCount: 2,
+            statusCounts: { answered: 1 },
+        },
+        answers: orionReportAnswers,
+        etag: '"' + hash64('report-orion-run:1') + '"',
+    }, {
         id: 'report-demo-run', version: 1, homeDid: ME.did,
         runId: 'demo-run', run: { id: 'demo-run', version: 1 },
         researchId: 'boundary', research: { id: 'boundary', version: 3 },
@@ -681,7 +724,33 @@ function examples(): Database {
     }));
     boundaryQuestions.forEach((question, index) => { question.position = index; });
 
+    const orionQuestions = [{
+        id: qMoon.id, version: qMoon.version, position: 0, text: qMoon.text,
+        authors: qMoon.authors.map(cloneAuthor), policy: clonePolicy(qMoon.policy),
+        materials: qMoon.materials.map(material => ({
+            id: material.id, version: material.version, title: material.name, kind: material.kind,
+            authors: material.authors.map(cloneAuthor), policy: clonePolicy(material.policy),
+            payloadHash: hash64(material.id + ':' + material.version),
+        })),
+    }];
+
     const runs: ResearchRun[] = [
+        {
+            id: 'orion-run', version: 1, number: 1, researchId: 'orion-review', researchVersion: 2,
+            state: 'succeeded', startedAt: day(13), completedAt: day(13), createdAt: day(13), updatedAt: day(13),
+            executor: { ...ORION }, executorDid: ORION.did,
+            signature: orionReportSignature,
+            progress: { step: 'Готово', completed: 4, total: 4 },
+            failure: null, report: { id: 'report-orion-run', version: 1 }, reportId: 'report-orion-run',
+            previousSuccessfulRunId: null,
+            snapshot: {
+                title: 'Обзор водоохранных ограничений',
+                researchAuthors: [makeAuthor(ORION.did, 'author', day(5))],
+                researchPolicy: clonePolicy(orionStudy.policy),
+                questions: orionQuestions, materialCount: 2,
+            },
+            etag: '"' + hash64('run:orion-run') + '"',
+        },
         {
             id: 'demo-failure', version: 1, number: 2, researchId: 'boundary', researchVersion: 4,
             state: 'failed', startedAt: day(14), completedAt: day(14), createdAt: day(14), updatedAt: day(14),
@@ -715,14 +784,54 @@ function examples(): Database {
         },
     ];
 
-    return {
+    const database: Database = {
         materials,
         counterpartyQuestions: [qMoon, qOrionAppend, qHidden, qVega],
         studies: [park, boundary, archive, orionStudy, vegaStudy],
         templates: [template],
         runs,
         reports,
+        statements: [],
     };
+    const materialPolicies: Record<string, Policy> = {};
+    for (const material of materials) materialPolicies[material.id + ':' + material.version] = clonePolicy(material.policy);
+    const seedSource = (report: ResearchReport, answerIndex: number): StatementResultSource => {
+        const study = database.studies.find(item => item.id === report.researchId);
+        const run = database.runs.find(item => item.id === report.runId);
+        return statementSourceFromReport(report, report.answers[answerIndex], {
+            researchPolicy: study?.policy,
+            run,
+            materialPolicies,
+        });
+    };
+    const seedResults = [
+        seedSource(reports[1], 0),
+        seedSource(reports[0], 0),
+    ];
+    const seedAt = day(14);
+    const seedPolicy = makePolicy('pol-statement-boundary', openPermissions(), ME.did, seedAt, { kind: 'author_explicit' });
+    const seedStatement: Statement = {
+        id: 'statement-boundary-orion',
+        version: 1,
+        homeDid: ME.did,
+        title: 'Границы зелёной зоны и водоохранные ограничения',
+        text: 'Зелёная зона ограничена контуром GeoJSON и совпадает с кадастровыми границами участка. '
+            + 'В водоохранной зоне запрещены сбросы и стоянка транспорта; береговая полоса открыта для общего пользования.',
+        results: seedResults.map(cloneStatementSource),
+        authors: [makeAuthor(ME.did, 'author', seedAt)],
+        editorDid: null,
+        signatures: [makeSignature(ME.did, 'author', seedAt, 1, 'statement-boundary-orion')],
+        policy: seedPolicy,
+        rights: ownRights(),
+        status: 'signed',
+        createdAt: seedAt,
+        updatedAt: seedAt,
+        previous: null,
+        derivedFrom: null,
+        etag: '"' + hash64('statement-boundary-orion:1') + '"',
+    };
+    database.statements.push(seedStatement);
+    return database;
 }
 
 function normalize(db: Database) {
@@ -732,6 +841,7 @@ function normalize(db: Database) {
     db.templates ??= [];
     db.runs ??= [];
     db.reports ??= [];
+    db.statements ??= [];
 }
 
 function findStudy(db: Database, id: string): ResearchStudy {
@@ -767,6 +877,7 @@ function bindPolicy(policy: Policy, authorDid: string, fixedAt: string | null): 
 function signQuestion(
     question: ResearchQuestion, text: string, materials: MaterialVersion[], policy: Policy,
     signerDid: string, role: SignatureRole, at: string, version: number,
+    statements?: StatementContext[],
 ): ResearchQuestion {
     const existingAuthors = question.authors.map(cloneAuthor);
     const authors = existingAuthors;
@@ -776,6 +887,7 @@ function signQuestion(
     return {
         ...question,
         version, text, materials: materials.map(cloneMaterial),
+        statements: (statements ?? question.statements ?? []).map(cloneStatementContext),
         policy: clonePolicy(policy),
         authors,
         editorDid: role === 'editor' ? signerDid : null,
@@ -985,7 +1097,7 @@ export function createDemoResearchApi(
                     id: incoming.id || crypto.randomUUID(), version: 1, homeDid: me.did, text: incoming.text,
                     authors: [makeAuthor(me.did, 'author', at)],
                     signatures: [makeSignature(me.did, 'author', at, 1, incoming.text)],
-                    policy, materials, createdAt: at,
+                    policy, materials, statements: incoming.statements, createdAt: at,
                 });
                 questions.push(question);
                 continue;
@@ -993,7 +1105,10 @@ export function createDemoResearchApi(
             if (!samePermissions(old.policy.permissions, incoming.policy.permissions) || old.policy.fixed !== incoming.policy.fixed) {
                 throw new ApiError(422, 'policy_immutable');
             }
-            const contentChanged = old.text !== incoming.text || !sameRefs(
+            const oldStatements = (old.statements ?? []).map(cloneStatementContext);
+            const newStatements = (incoming.statements ?? []).map(cloneStatementContext);
+            const statementsChanged = JSON.stringify(oldStatements) !== JSON.stringify(newStatements);
+            const contentChanged = old.text !== incoming.text || statementsChanged || !sameRefs(
                 old.materials.map(material => ({ id: material.id, version: material.version })),
                 materials.map(material => ({ id: material.id, version: material.version })),
             );
@@ -1007,7 +1122,7 @@ export function createDemoResearchApi(
             const version = old.version + 1;
             const role: SignatureRole = old.authors.some(author => author.did === me.did) ? 'author' : 'editor';
             const policy = clonePolicy(old.policy);
-            const updated = signQuestion(old, incoming.text, materials, policy, me.did, role, at, version);
+            const updated = signQuestion(old, incoming.text, materials, policy, me.did, role, at, version, newStatements);
             updated.rights = rightsFor(updated.homeDid, me, updated.policy);
             questions.push(updated);
         }
@@ -1179,6 +1294,221 @@ export function createDemoResearchApi(
         const seen = new Set<string>();
         for (const answer of report.answers) {
             for (const evidence of answer.evidence) {
+                const key = evidence.material.id + ':' + evidence.material.version;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const stored = db.materials.find(item => item.id === evidence.material.id && item.version === evidence.material.version);
+                if (!stored || stored.kind !== 'geojson' || !stored.content.geoJson) continue;
+                try {
+                    features.push(...parseGeo(JSON.stringify(stored.content.geoJson)).features);
+                } catch { /* пропускаем повреждённый слой */ }
+            }
+        }
+        return { type: 'FeatureCollection', features };
+    }
+
+    function statementByRef(db: Database, ref: Address | string): Statement {
+        let id = '';
+        let version: number | undefined;
+        if (typeof ref === 'string') {
+            const [rawId, rawVersion] = ref.split(':');
+            id = rawId;
+            if (rawVersion) version = Number(rawVersion);
+        } else {
+            id = ref.id;
+            version = ref.version;
+        }
+        const versions = db.statements
+            .filter(item => item.id === id)
+            .sort((a, b) => b.version - a.version);
+        const found = version !== undefined
+            ? versions.find(item => item.version === version)
+            : versions[0];
+        if (!found) throw new ApiError(404, 'not_found');
+        return found;
+    }
+
+    function projectStatement(statement: Statement, me: AgentRef): Statement {
+        const result = cloneStatement(statement);
+        result.authors = result.authors.map(projectAuthor);
+        result.results = result.results.map(source => ({
+            ...source,
+            question: {
+                ...source.question,
+                authors: source.question.authors.map(projectAuthor),
+            },
+            evidence: source.evidence.map(item => ({
+                ...item,
+                authors: item.authors.map(projectAuthor),
+            })),
+        }));
+        result.rights = rightsFor(statement.homeDid, me, statement.policy);
+        return result;
+    }
+
+    function statementAccessible(statement: Statement, me: AgentRef): boolean {
+        return !!rightsFor(statement.homeDid, me, statement.policy).permissions.view;
+    }
+
+    function statementFreshness(db: Database, statement: Statement, me: AgentRef): StatementFreshness {
+        const current = db.studies.map(study => ({
+            id: study.id,
+            version: study.version,
+            title: study.title,
+            view: !!rightsFor(study.homeDid, me, study.policy).permissions.view,
+        }));
+        return computeStatementFreshness(statement, current);
+    }
+
+    function statementSnapshot(db: Database, statement: Statement, me: AgentRef): StatementSnapshot {
+        const projected = projectStatement(statement, me);
+        return {
+            data: projected,
+            etag: projected.etag || ('"' + hash64(projected.id + ':' + projected.version) + '"'),
+            freshness: statementFreshness(db, projected, me),
+        };
+    }
+
+    function statementMaterialPolicies(db: Database): Record<string, Policy> {
+        const map: Record<string, Policy> = {};
+        for (const material of db.materials) {
+            map[material.id + ':' + material.version] = clonePolicy(material.policy);
+        }
+        return map;
+    }
+
+    function sourceFromReportFor(db: Database, report: ResearchReport, answer: ReportAnswer): StatementResultSource {
+        const study = db.studies.find(item => item.id === report.researchId);
+        const run = db.runs.find(item => item.id === report.runId
+            && (report.run?.version === undefined || item.version === report.run.version))
+            ?? db.runs.find(item => item.id === report.runId);
+        return statementSourceFromReport(report, answer, {
+            researchPolicy: study?.policy,
+            run,
+            materialPolicies: statementMaterialPolicies(db),
+        });
+    }
+
+    function statementCandidatesList(db: Database, me: AgentRef): StatementResultCandidate[] {
+        const candidates: StatementResultCandidate[] = [];
+        const reports = [...db.reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        for (const report of reports) {
+            const study = db.studies.find(item => item.id === report.researchId);
+            if (!study || !rightsFor(study.homeDid, me, study.policy).permissions.view) continue;
+            for (const answer of report.answers) {
+                const source = sourceFromReportFor(db, report, answer);
+                const resultKey = {
+                    run: { id: source.run.id, version: source.run.version },
+                    question: { id: source.question.id, version: source.question.version },
+                };
+                candidates.push({
+                    key: statementResultKeyId(resultKey),
+                    resultKey,
+                    source: cloneStatementSource(source),
+                });
+            }
+        }
+        return candidates;
+    }
+
+    function resolveStatementSources(db: Database, me: AgentRef, keys: StatementResultKey[]): StatementResultSource[] {
+        if (!keys.length) throw new ApiError(422, 'validation_failed');
+        const result: StatementResultSource[] = [];
+        const seen = new Set<string>();
+        for (const key of keys) {
+            const keyId = statementResultKeyId(key);
+            if (seen.has(keyId)) continue;
+            seen.add(keyId);
+            const report = db.reports.find(item => item.runId === key.run.id
+                && (item.run?.version === undefined || item.run.version === key.run.version))
+                ?? db.reports.find(item => item.runId === key.run.id);
+            if (!report) throw new ApiError(404, 'not_found');
+            const study = db.studies.find(item => item.id === report.researchId);
+            if (!study || !rightsFor(study.homeDid, me, study.policy).permissions.view) throw new ApiError(404, 'not_found');
+            const answer = report.answers.find(item => item.question.id === key.question.id
+                && item.question.version === key.question.version)
+                ?? report.answers.find(item => item.question.id === key.question.id);
+            if (!answer) throw new ApiError(404, 'not_found');
+            result.push(sourceFromReportFor(db, report, answer));
+        }
+        return result;
+    }
+
+    function proposeStatementFor(db: Database, me: AgentRef, input: ProposeStatementInput): StatementProposal {
+        if (input.basedOn) {
+            const base = statementByRef(db, input.basedOn);
+            if (!statementAccessible(base, me)) throw new ApiError(404, 'not_found');
+        }
+        const sources = resolveStatementSources(db, me, input.results);
+        return buildStatementProposal(sources, input.basedOn ?? null, epoch());
+    }
+
+    function acceptStatementFor(
+        db: Database, me: AgentRef, proposal: StatementProposal, policyDraft?: PolicyDraft,
+    ): Statement {
+        if (!proposal.results.length) throw new ApiError(422, 'validation_failed');
+        const at = epoch();
+        const sources = proposal.results.map(cloneStatementSource);
+        const base = proposal.basedOn ? statementByRef(db, proposal.basedOn) : undefined;
+        if (base && !statementAccessible(base, me)) throw new ApiError(404, 'not_found');
+        let statement: Statement;
+        if (base) {
+            const latest = db.statements
+                .filter(item => item.id === base.id)
+                .sort((a, b) => b.version - a.version)[0] ?? base;
+            const version = latest.version + 1;
+            const authors = latest.authors.map(cloneAuthor);
+            const alreadyAuthor = authors.some(author => author.did === me.did);
+            if (!alreadyAuthor) authors.push(makeAuthor(me.did, 'coauthor', at, version));
+            statement = {
+                ...cloneStatement(latest),
+                version,
+                title: proposal.title,
+                text: proposal.text,
+                results: sources,
+                authors,
+                editorDid: alreadyAuthor ? null : me.did,
+                signatures: [...latest.signatures.map(cloneSignature),
+                    makeSignature(me.did, alreadyAuthor ? 'author' : 'editor', at, version, latest.id + ':' + version + ':' + proposal.title)],
+                status: 'signed',
+                updatedAt: at,
+                previous: { id: latest.id, version: latest.version },
+                derivedFrom: { id: latest.id, version: latest.version },
+                etag: '"' + hash64(latest.id + ':' + version + ':' + at) + '"',
+            };
+        } else {
+            const id = crypto.randomUUID();
+            const permissions = policyDraft?.permissions ? { ...policyDraft.permissions } : fullPermissions();
+            const policy = makePolicy(nextPolicyId('pol-statement'), permissions, me.did, at, { kind: 'author_explicit' }, true);
+            statement = {
+                id,
+                version: 1,
+                homeDid: me.did,
+                title: proposal.title,
+                text: proposal.text,
+                results: sources,
+                authors: [makeAuthor(me.did, 'author', at, 1)],
+                editorDid: null,
+                signatures: [makeSignature(me.did, 'author', at, 1, id + ':1:' + proposal.title)],
+                policy,
+                rights: ownRights(),
+                status: 'signed',
+                createdAt: at,
+                updatedAt: at,
+                previous: null,
+                derivedFrom: null,
+                etag: '"' + hash64(id + ':1:' + at) + '"',
+            };
+        }
+        db.statements.push(statement);
+        return statement;
+    }
+
+    function exportStatementGeoJson(db: Database, statement: Statement) {
+        const features: unknown[] = [];
+        const seen = new Set<string>();
+        for (const source of statement.results) {
+            for (const evidence of source.evidence) {
                 const key = evidence.material.id + ':' + evidence.material.version;
                 if (seen.has(key)) continue;
                 seen.add(key);
@@ -1447,6 +1777,7 @@ export function createDemoResearchApi(
                 const questions: RunQuestionSnapshot[] = study.questions.map((question, position) => ({
                     id: question.id, version: question.version, position, text: question.text,
                     authors: question.authors.map(cloneAuthor), policy: clonePolicy(question.policy),
+                    statements: (question.statements ?? []).map(cloneStatementContext),
                     materials: question.materials.map(material => {
                         const stored = storedMaterial(db, { id: material.id, version: material.version });
                         return {
@@ -1567,6 +1898,61 @@ export function createDemoResearchApi(
                 return format === 'json' ? copy(report) : exportGeoJson(db, report);
             });
         },
+        async statements() {
+            const me = await currentAgent();
+            return transaction(db => {
+                const latest = new Map<string, Statement>();
+                for (const statement of db.statements) {
+                    const previous = latest.get(statement.id);
+                    if (!previous || previous.version < statement.version) latest.set(statement.id, statement);
+                }
+                return [...latest.values()]
+                    .filter(statement => statementAccessible(statement, me))
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map(statement => projectStatement(statement, me));
+            });
+        },
+        async statement(ref) {
+            const me = await currentAgent();
+            return transaction(db => {
+                const found = statementByRef(db, ref);
+                if (!statementAccessible(found, me)) throw new ApiError(404, 'not_found');
+                return statementSnapshot(db, found, me);
+            });
+        },
+        async statementCandidates() {
+            const me = await currentAgent();
+            return transaction(db => statementCandidatesList(db, me));
+        },
+        async statementProposalForResult(runRef) {
+            const me = await currentAgent();
+            return transaction(db => {
+                const report = reportByRun(db, runRef);
+                const study = db.studies.find(item => item.id === report.researchId);
+                if (!study || !rightsFor(study.homeDid, me, study.policy).permissions.view) throw new ApiError(404, 'not_found');
+                const sources = report.answers.map(answer => sourceFromReportFor(db, report, answer));
+                return buildStatementProposal(sources, null, epoch());
+            });
+        },
+        async proposeStatement(input) {
+            const me = await currentAgent();
+            return transaction(db => proposeStatementFor(db, me, input));
+        },
+        async acceptStatementProposal(proposal, policyDraft) {
+            const me = await currentAgent();
+            return transaction(db => {
+                const statement = acceptStatementFor(db, me, proposal, policyDraft);
+                return statementSnapshot(db, statement, me);
+            }, true);
+        },
+        async exportStatement(ref, format) {
+            const me = await currentAgent();
+            return transaction(db => {
+                const statement = statementByRef(db, ref);
+                if (!statementAccessible(statement, me)) throw new ApiError(404, 'not_found');
+                return format === 'json' ? copy(statement) : exportStatementGeoJson(db, statement);
+            });
+        },
     };
 
     return api;
@@ -1582,6 +1968,8 @@ export function createUnavailableResearchApi(): ResearchApi {
         counterparties: fail, library: fail, searchLibrary: fail, material: fail, materialContent: fail,
         uploadMaterial: fail, startRun: fail, runStatus: fail, runs: fail, run: fail, divergence: fail,
         report: fail, reportsFor: fail, exportReport: fail,
+        statements: fail, statement: fail, statementCandidates: fail, statementProposalForResult: fail,
+        proposeStatement: fail, acceptStatementProposal: fail, exportStatement: fail,
     };
 }
 

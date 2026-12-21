@@ -95,14 +95,14 @@ function reportToken(run: ResearchRun) {
                 <div class="run-card__meta">
                     <span>Исполнитель:</span>
                     <AuthorChip :agent="run.executor" :signature="run.signature" compact />
-                    <span v-if="run.signature" class="run-signature">Подпись отчёта приложена</span>
+                    <span v-if="run.signature" class="run-signature">Подпись результата приложена</span>
                 </div>
 
                 <template v-if="run.state === 'succeeded'">
                     <div v-if="reportFor(run)" class="run-report-summary">
-                        <p>Отвечено {{ reportFor(run)!.summary.answeredCount }} из {{ reportFor(run)!.summary.questionCount }},
+                        <p>Результат запуска: отвечено {{ reportFor(run)!.summary.answeredCount }} из {{ reportFor(run)!.summary.questionCount }},
                             средняя уверенность {{ confidencePercent(reportFor(run)!.summary.averageConfidence) }}%,
-                            доказательств {{ reportFor(run)!.summary.evidenceCount }}.</p>
+                            материалов-доказательств {{ reportFor(run)!.summary.evidenceCount }}.</p>
                         <ul class="result-questions">
                             <li v-for="(answer, index) in reportFor(run)!.answers" :key="answer.question.id + ':' + answer.question.version">
                                 <span>Вопрос {{ index + 1 }}</span>
@@ -111,9 +111,9 @@ function reportToken(run: ResearchRun) {
                             </li>
                         </ul>
                     </div>
-                    <p v-else class="pulse-empty">Отчёт формируется или недоступен в краткой сводке.</p>
+                    <p v-else class="pulse-empty">Результат формируется или недоступен в краткой сводке.</p>
                     <button type="button" class="small-btn small-btn--primary" @click="emit('open-report', reportToken(run))">
-                        <Icon name="circle-check" :size="13" />Открыть отчёт
+                        <Icon name="circle-check" :size="13" />Открыть утверждение
                     </button>
                 </template>
                 <template v-else-if="run.state === 'failed'">
@@ -122,9 +122,9 @@ function reportToken(run: ResearchRun) {
                         <span>{{ run.failure ?? 'Не удалось выполнить запуск.' }}</span>
                     </div>
                     <p v-if="previousReport || run.previousSuccessfulRunId" class="run-previous-note">
-                        Предыдущий отчёт остаётся доступен.
+                        Предыдущее утверждение остаётся доступно.
                         <button v-if="previousReport" type="button" class="small-btn"
-                            @click="emit('open-report', previousReport.runId + ':' + previousReport.version)">Открыть предыдущий отчёт</button>
+                            @click="emit('open-report', previousReport.runId + ':' + previousReport.version)">Открыть предыдущее утверждение</button>
                     </p>
                 </template>
                 <template v-else>

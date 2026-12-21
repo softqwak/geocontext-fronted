@@ -70,7 +70,7 @@ function value(s: Research) {
 }
 const shown = computed(() => props.list.filter(s => s.archived === (filter.value === 'Архив')
     && (filter.value !== 'Избранное' || s.favorite)
-    && (!status.value || !!s.latestSuccessfulRunId === (status.value === 'Есть отчёт'))
+    && (!status.value || !!s.latestSuccessfulRunId === (status.value === 'Есть результат'))
     && s.title.toLowerCase().includes(query.value.toLowerCase().trim()))
     .sort((a,b) => String(value(a)).localeCompare(String(value(b)), 'ru', { numeric: true }) * (descending.value ? -1 : 1)));
 watch(error, text => { if (text) emit('event', text); });
@@ -173,7 +173,7 @@ function apply() {
                 <template #trigger>
                     <button class="tool-btn"><Icon name="filter" :size="14" />Фильтр<Icon name="chevron-down" :size="13" /></button>
                 </template>
-                <select v-model="status" aria-label="Статус"><option value="">Любой статус</option><option>Есть отчёт</option><option>Черновик</option></select>
+                <select v-model="status" aria-label="Статус"><option value="">Любой статус</option><option>Есть результат</option><option>Черновик</option></select>
             </n-popover>
             <n-popover v-if="view === 'table'" v-model:show="columnsOpen" trigger="click">
                 <template #trigger>
@@ -215,7 +215,7 @@ function apply() {
                     <div v-for="r in runs" :key="r.id" class="actions">
                         <span>{{ dateLabel(r.createdAt) }}</span>
                         <span>{{ states[r.state] }}</span>
-                        <router-link v-if="r.state === 'succeeded'" :to="{ name: 'result', params: { id: target.key.id, run: r.id } }" @click="modal = false">Открыть отчёт</router-link>
+                        <router-link v-if="r.state === 'succeeded'" :to="{ name: 'result', params: { id: target.key.id, run: r.id } }" @click="modal = false">Открыть утверждение</router-link>
                     </div>
                 </template>
                 <template v-else-if="action === 'Экспорт'">

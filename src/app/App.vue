@@ -50,6 +50,35 @@ async function checkSession() {
     }
 }
 
+async function completeSignIn() {
+    const state = new URLSearchParams(globalThis.location.search).get('state');
+    const fragment = globalThis.location.hash.startsWith('#a=') ? globalThis.location.hash.slice(3) : '';
+    if (!state || !fragment) {
+        sessionError.value = 'Ссылка входа неполная. Повторите вход через Cybercore.';
+        return;
+    }
+    try {
+        const normalized = fragment.replace(/-/g, '+').replace(/_/g, '/');
+        const bytes = Uint8Array.from(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')),
+            symbol => symbol.charCodeAt(0));
+        const assertion = JSON.parse(new TextDecoder().decode(bytes));
+        const response = await fetch('/api/geocontext/viewer/session', {
+            method: 'POST',
+            credentials: 'same-origin',
+            mode: 'same-origin',
+            redirect: 'error',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json, application/problem+json' },
+            body: JSON.stringify({ state, assertion }),
+        });
+        if (!response.ok) throw new Error('exchange_failed');
+        globalThis.history.replaceState(null, '', '/');
+        await router.replace({ name: 'home' });
+    } catch {
+        sessionError.value = 'Не удалось завершить вход. Повторите попытку.';
+    }
+}
+
 async function signIn() {
     busy.value = true;
     actionError.value = '';
@@ -87,7 +116,10 @@ watch([session, loadingSession, sessionError, () => route.name], ([current, load
     if (current && name === 'login') void router.replace({ name: 'home' });
 });
 
-onMounted(checkSession);
+onMounted(async () => {
+    if (route.name === 'authCallback') await completeSignIn();
+    await checkSession();
+});
 </script>
 
 <template>

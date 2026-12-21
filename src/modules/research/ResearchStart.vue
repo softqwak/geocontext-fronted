@@ -153,7 +153,7 @@ async function copyStudy(study: ResearchStudy) {
                 <div class="start-section__head">
                     <div>
                         <h2 id="start-templates-title">Из моего шаблона</h2>
-                        <p>Шаблон хранит каркас: название-заготовку, вопросы, материалы, авторов и политики. Запуски и отчёты в него не входят.</p>
+                        <p>Шаблон хранит каркас: название-заготовку, вопросы, материалы, авторов и политики. Запуски и результаты в него не входят.</p>
                     </div>
                     <button type="button" class="small-btn" :disabled="templatesLoading" @click="loadTemplates">
                         <Icon name="refresh-cw" :size="13" />Обновить
@@ -201,7 +201,7 @@ async function copyStudy(study: ResearchStudy) {
                 <div class="start-section__head">
                     <div>
                         <h2 id="start-copy-title">Копия существующего</h2>
-                        <p>Доступные свои и контрагентские исследования. Копия переносит содержание, авторов и политики, но не запуски и отчёты.</p>
+                        <p>Доступные свои и контрагентские исследования. Копия переносит содержание, авторов и политики, но не запуски и результаты.</p>
                     </div>
                     <button type="button" class="small-btn" :disabled="studiesLoading" @click="loadStudies">
                         <Icon name="refresh-cw" :size="13" />Обновить

@@ -88,7 +88,7 @@ function menu(study: ResearchStudy) {
                 </details>
                 <button class="tree-depth-2" @click="emit('action', study, 'Карта')">Карта</button>
                 <button class="tree-depth-2" @click="emit('action', study, 'История запусков')">Запуски</button>
-                <button v-if="study.latestSuccessfulRunId" class="tree-depth-2" @click="emit('action', study, 'Отчёт')">Последний отчёт</button>
+                <button v-if="study.latestSuccessfulRunId" class="tree-depth-2" @click="emit('action', study, 'Утверждение')">Последнее утверждение</button>
             </details>
         </details>
         <details :open="!!query">

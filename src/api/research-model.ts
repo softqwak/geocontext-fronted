@@ -100,10 +100,19 @@ export type QuestionOrigin = {
     sourceVersion: number;
 };
 
+export type StatementContext = {
+    id: string;
+    version: number;
+    title: string;
+    text: string;
+    researchLinks: { research: Address; title: string }[];
+};
+
 export type ResearchQuestion = Address & {
     homeDid: string;
     text: string;
     materials: MaterialVersion[];
+    statements?: StatementContext[];
     authors: Author[];
     editorDid?: string | null;
     signatures: Signature[];
@@ -211,6 +220,7 @@ export type RunQuestionSnapshot = Address & {
     text: string;
     authors: Author[];
     policy: Policy;
+    statements?: StatementContext[];
     materials: {
         id: string;
         version: number;
@@ -304,6 +314,107 @@ export type ResearchReport = Address & {
     etag?: string;
 };
 
+export type StatementMaterialRef = {
+    fragment: string;
+    material: Address;
+    title: string;
+    kind: MaterialKind;
+    authors: Author[];
+    authorDid: string;
+    signature: Signature;
+    policy: Policy;
+};
+
+export type StatementResultSource = {
+    research: { id: string; version: number; title: string; policy: Policy };
+    question: { id: string; version: number; text: string; authors: Author[] };
+    run: {
+        id: string;
+        version: number;
+        number: number;
+        startedAt: string;
+        completedAt?: string | null;
+        executorDid: string;
+        executor: AgentRef;
+    };
+    result: {
+        id: string;
+        version: number;
+        createdAt: string;
+        executorDid: string;
+        executor: AgentRef;
+        signature?: Signature;
+    };
+    status: AnswerStatus;
+    confidence: number;
+    confidenceExplanation: string;
+    answer: string;
+    evidence: StatementMaterialRef[];
+};
+
+export type Statement = Address & {
+    homeDid: string;
+    title: string;
+    text: string;
+    results: StatementResultSource[];
+    authors: Author[];
+    editorDid?: string | null;
+    signatures: Signature[];
+    policy: Policy;
+    rights: Rights;
+    status: ObjectStatus;
+    createdAt: string;
+    updatedAt?: string;
+    previous?: Address | null;
+    derivedFrom?: Address | null;
+    etag?: string;
+};
+
+export type StatementResultKey = {
+    run: Address;
+    question: Address;
+};
+
+export type StatementProposal = {
+    id: string;
+    title: string;
+    text: string;
+    results: StatementResultSource[];
+    sourceKeys: StatementResultKey[];
+    createdAt: string;
+    basedOn?: Address | null;
+};
+
+export type StatementResultCandidate = {
+    key: string;
+    resultKey: StatementResultKey;
+    source: StatementResultSource;
+};
+
+export type StatementFreshnessReason = {
+    code: 'research_changed' | 'research_unavailable';
+    research: Address;
+    title: string;
+    currentVersion?: number;
+    message: string;
+};
+
+export type StatementFreshness = {
+    outdated: boolean;
+    reasons: StatementFreshnessReason[];
+};
+
+export type StatementSnapshot = {
+    data: Statement;
+    etag: string;
+    freshness: StatementFreshness;
+};
+
+export type ProposeStatementInput = {
+    results: StatementResultKey[];
+    basedOn?: Address | null;
+};
+
 export type DivergenceChange = {
     code: string;
     message: string;
@@ -353,6 +464,13 @@ export interface ResearchApi {
     report(runId: string): Promise<ResearchReport>;
     reportsFor(researchId: string): Promise<ResearchReport[]>;
     exportReport(runId: string, format: 'json' | 'geojson'): Promise<object>;
+    statements(): Promise<Statement[]>;
+    statement(ref: Address | string): Promise<StatementSnapshot>;
+    statementCandidates(): Promise<StatementResultCandidate[]>;
+    statementProposalForResult(runRef: string): Promise<StatementProposal>;
+    proposeStatement(input: ProposeStatementInput): Promise<StatementProposal>;
+    acceptStatementProposal(proposal: StatementProposal, policy?: PolicyDraft): Promise<StatementSnapshot>;
+    exportStatement(ref: Address, format: 'json' | 'geojson'): Promise<object>;
 }
 
 export const rightLabels: { key: 'view' | 'use' | 'derive' | 'supplement'; label: string; hint: string }[] = [
@@ -470,6 +588,65 @@ export function cloneMaterial(material: MaterialVersion): MaterialVersion {
     };
 }
 
+export function cloneStatementContext(context: StatementContext): StatementContext {
+    return {
+        ...context,
+        researchLinks: context.researchLinks.map(link => ({
+            research: { ...link.research },
+            title: link.title,
+        })),
+    };
+}
+
+export function cloneStatementSource(source: StatementResultSource): StatementResultSource {
+    return {
+        ...source,
+        research: { ...source.research, policy: clonePolicy(source.research.policy) },
+        question: {
+            ...source.question,
+            authors: source.question.authors.map(cloneAuthor),
+        },
+        run: { ...source.run, executor: { ...source.run.executor } },
+        result: {
+            ...source.result,
+            executor: { ...source.result.executor },
+            signature: source.result.signature ? cloneSignature(source.result.signature) : source.result.signature,
+        },
+        evidence: source.evidence.map(item => ({
+            ...item,
+            material: { ...item.material },
+            authors: item.authors.map(cloneAuthor),
+            signature: cloneSignature(item.signature),
+            policy: clonePolicy(item.policy),
+        })),
+    };
+}
+
+export function cloneStatement(statement: Statement): Statement {
+    return {
+        ...statement,
+        results: statement.results.map(cloneStatementSource),
+        authors: statement.authors.map(cloneAuthor),
+        signatures: statement.signatures.map(cloneSignature),
+        policy: clonePolicy(statement.policy),
+        rights: cloneRights(statement.rights),
+        previous: statement.previous ? { ...statement.previous } : statement.previous,
+        derivedFrom: statement.derivedFrom ? { ...statement.derivedFrom } : statement.derivedFrom,
+    };
+}
+
+export function cloneProposal(proposal: StatementProposal): StatementProposal {
+    return {
+        ...proposal,
+        results: proposal.results.map(cloneStatementSource),
+        sourceKeys: proposal.sourceKeys.map(key => ({
+            run: { ...key.run },
+            question: { ...key.question },
+        })),
+        basedOn: proposal.basedOn ? { ...proposal.basedOn } : proposal.basedOn,
+    };
+}
+
 export function cloneQuestion(question: ResearchQuestion): ResearchQuestion {
     return {
         ...question,
@@ -478,6 +655,7 @@ export function cloneQuestion(question: ResearchQuestion): ResearchQuestion {
         policy: clonePolicy(question.policy),
         rights: cloneRights(question.rights),
         materials: question.materials.map(cloneMaterial),
+        statements: question.statements?.map(cloneStatementContext),
         previous: question.previous ? { ...question.previous } : question.previous,
         derivedFrom: question.derivedFrom ? { ...question.derivedFrom } : question.derivedFrom,
         origin: question.origin ? { ...question.origin, agent: { ...question.origin.agent } } : undefined,
@@ -585,17 +763,21 @@ export type QuestionStatusKey = 'ready' | 'needs_material' | 'draft' | 'readonly
 
 export type QuestionStatus = { key: QuestionStatusKey; label: string };
 
+export function questionHasSources(question: ResearchQuestion): boolean {
+    return question.materials.length > 0 || (question.statements?.length ?? 0) > 0;
+}
+
 export function questionStatus(question: ResearchQuestion): QuestionStatus {
     if (question.status === 'draft' || !question.authors.length) return { key: 'draft', label: 'Черновик' };
     if (!canSupplement(question)) return { key: 'readonly', label: 'Только использование' };
     if (!question.text.trim()) return { key: 'draft', label: 'Черновик' };
-    if (!question.materials.length) return { key: 'needs_material', label: 'Нужен материал' };
+    if (!questionHasSources(question)) return { key: 'needs_material', label: 'Нужен материал' };
     return { key: 'ready', label: 'Готов' };
 }
 
 export function questionReady(question: ResearchQuestion): boolean {
     if (question.status === 'draft') return false;
-    if (!question.text.trim() || !question.materials.length) return false;
+    if (!question.text.trim() || !questionHasSources(question)) return false;
     return questionStatus(question).key === 'ready' || questionStatus(question).key === 'readonly';
 }
 
@@ -637,7 +819,7 @@ export function readinessIssues(study: ResearchStudy): ReadinessIssue[] {
                 target: { kind: 'question', questionId: question.id },
             });
         }
-        if (!question.materials.length) {
+        if (!questionHasSources(question)) {
             issues.push({
                 id: question.id + '-materials',
                 label: 'Вопрос ' + number + ': нужен материал',
@@ -704,6 +886,200 @@ export function confidenceTone(confidence: number): 'high' | 'medium' | 'low' {
     if (confidence >= 0.75) return 'high';
     if (confidence >= 0.45) return 'medium';
     return 'low';
+}
+
+function fallbackPolicy(authorDid: string): Policy {
+    return {
+        id: '',
+        version: 1,
+        permissions: { view: true, use: true, derive: false, supplement: false },
+        authorDid,
+        origin: { kind: 'author_default' },
+        fixed: false,
+        fixedAt: null,
+    };
+}
+
+export function statementResultKey(source: StatementResultSource): StatementResultKey {
+    return {
+        run: { id: source.run.id, version: source.run.version },
+        question: { id: source.question.id, version: source.question.version },
+    };
+}
+
+export function statementResultKeyId(key: StatementResultKey): string {
+    return key.run.id + ':' + key.run.version + ':' + key.question.id + ':' + key.question.version;
+}
+
+export function statementSourceFromReport(
+    report: ResearchReport,
+    answer: ReportAnswer,
+    options: {
+        researchPolicy?: Policy;
+        run?: ResearchRun | null;
+        materialPolicies?: Record<string, Policy>;
+    } = {},
+): StatementResultSource {
+    const researchPolicy = options.researchPolicy
+        ? clonePolicy(options.researchPolicy)
+        : fallbackPolicy(report.executorDid);
+    const run = options.run;
+    const executor = run?.executor ?? report.executor;
+    const runNumber = run?.number ?? report.runNumber;
+    return {
+        research: {
+            id: report.researchId,
+            version: report.researchVersion,
+            title: report.researchTitle,
+            policy: researchPolicy,
+        },
+        question: {
+            id: answer.question.id,
+            version: answer.question.version,
+            text: answer.questionText,
+            authors: answer.authors.map(cloneAuthor),
+        },
+        run: {
+            id: report.runId,
+            version: report.run?.version ?? run?.version ?? 1,
+            number: runNumber,
+            startedAt: run?.startedAt ?? report.createdAt,
+            completedAt: run?.completedAt ?? null,
+            executorDid: run?.executorDid ?? report.executorDid,
+            executor: { ...(executor ?? agentFromDid(report.executorDid)) },
+        },
+        result: {
+            id: report.id,
+            version: report.version,
+            createdAt: report.createdAt,
+            executorDid: report.executorDid,
+            executor: { ...report.executor },
+            signature: report.signature ? cloneSignature(report.signature) : undefined,
+        },
+        status: answer.status,
+        confidence: answer.confidence,
+        confidenceExplanation: answer.confidenceExplanation,
+        answer: answer.answer,
+        evidence: answer.evidence.map(evidence => {
+            const key = evidence.material.id + ':' + evidence.material.version;
+            return {
+                fragment: evidence.fragment,
+                material: { ...evidence.material },
+                title: evidence.materialTitle,
+                kind: evidence.materialKind,
+                authors: evidence.materialAuthors.map(cloneAuthor),
+                authorDid: evidence.materialAuthorDid,
+                signature: cloneSignature(evidence.materialSignature),
+                policy: clonePolicy(options.materialPolicies?.[key] ?? researchPolicy),
+            };
+        }),
+    };
+}
+
+export function statementProposalTitle(results: StatementResultSource[]): string {
+    if (!results.length) return 'Утверждение';
+    if (results.length === 1) {
+        const first = results[0];
+        const question = first.question.text.trim();
+        return question ? first.research.title + ': ' + question : first.research.title;
+    }
+    const studies = new Set(results.map(item => item.research.id)).size;
+    return 'Утверждение по ' + results.length + ' результатам' + (studies > 1 ? ' из ' + studies + ' исследований' : '');
+}
+
+export function statementProposalText(results: StatementResultSource[]): string {
+    return results.map(source => {
+        const answer = source.answer.trim();
+        if (answer) return answer;
+        if (source.status === 'no_answer') return 'По вопросу «' + source.question.text + '» ответ не получен.';
+        if (source.status === 'insufficient_data') return 'По вопросу «' + source.question.text + '» недостаточно данных.';
+        if (source.status === 'failed') return 'Результат по вопросу «' + source.question.text + '» не сформирован из-за ошибки.';
+        return source.question.text;
+    }).join('\n\n');
+}
+
+function proposalHash(text: string): string {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function buildStatementProposal(
+    results: StatementResultSource[],
+    basedOn?: Address | null,
+    createdAt = new Date().toISOString(),
+): StatementProposal {
+    const cloned = results.map(cloneStatementSource);
+    const sourceKeys = cloned.map(statementResultKey);
+    const title = statementProposalTitle(cloned);
+    const text = statementProposalText(cloned);
+    const basis = basedOn ? basedOn.id + ':' + basedOn.version : 'new';
+    const id = 'proposal-' + proposalHash([basis, title, text, ...sourceKeys.map(statementResultKeyId)].join('|'));
+    return {
+        id,
+        title,
+        text,
+        results: cloned,
+        sourceKeys,
+        createdAt,
+        basedOn: basedOn ? { ...basedOn } : null,
+    };
+}
+
+export function statementContextOf(statement: Statement): StatementContext {
+    const seen = new Set<string>();
+    const researchLinks: StatementContext['researchLinks'] = [];
+    for (const source of statement.results) {
+        if (seen.has(source.research.id)) continue;
+        seen.add(source.research.id);
+        researchLinks.push({
+            research: { id: source.research.id, version: source.research.version },
+            title: source.research.title,
+        });
+    }
+    return {
+        id: statement.id,
+        version: statement.version,
+        title: statement.title,
+        text: statement.text,
+        researchLinks,
+    };
+}
+
+export function computeStatementFreshness(
+    statement: Pick<Statement, 'results'>,
+    currentStudies: Array<{ id: string; version: number; title: string; view?: boolean }>,
+): StatementFreshness {
+    const reasons: StatementFreshnessReason[] = [];
+    const seen = new Set<string>();
+    for (const source of statement.results) {
+        const id = source.research.id;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const current = currentStudies.find(item => item.id === id);
+        if (!current || current.view === false) {
+            reasons.push({
+                code: 'research_unavailable',
+                research: { id, version: source.research.version },
+                title: source.research.title,
+                message: 'Исследование «' + source.research.title + '» больше недоступно. Требуется обновить утверждение.',
+            });
+        } else if (current.version !== source.research.version) {
+            reasons.push({
+                code: 'research_changed',
+                research: { id, version: source.research.version },
+                title: current.title || source.research.title,
+                currentVersion: current.version,
+                message: 'Исследование «' + (current.title || source.research.title)
+                    + '» изменено: в утверждении версия ' + source.research.version
+                    + ', текущая версия ' + current.version + '. Требуется обновить утверждение.',
+            });
+        }
+    }
+    return { outdated: reasons.length > 0, reasons };
 }
 
 export function runsNewestFirst(runs: ResearchRun[]): ResearchRun[] {

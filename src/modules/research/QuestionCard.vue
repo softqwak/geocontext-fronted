@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NPopover } from 'naive-ui';
-import type { AgentRef, MaterialVersion, Policy, ResearchQuestion } from '../../api/research-model.ts';
+import type { AgentRef, MaterialVersion, Policy, ResearchQuestion, StatementContext } from '../../api/research-model.ts';
 import {
     agentOf, canSupplement, editorOutsideAuthors, policyExplanation,
-    questionEditable, questionStatus, signatureRoleLabels,
+    questionEditable, questionHasSources, questionStatus,
 } from '../../api/research-model.ts';
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
@@ -30,6 +30,7 @@ const emit = defineEmits<{
     menu: [action: string];
     'add-material': [];
     'remove-material': [material: MaterialVersion];
+    'remove-statement': [context: StatementContext];
     'update-material': [material: MaterialVersion];
     'preview-material': [material: MaterialVersion];
     'show-map-material': [material: MaterialVersion];
@@ -50,6 +51,8 @@ const editorSig = computed(() => {
     return [...props.question.signatures].reverse().find(signature => signature.signerDid === editor.value!.did);
 });
 const hasGeo = computed(() => props.question.materials.some(material => material.kind === 'geojson'));
+const hasSources = computed(() => questionHasSources(props.question));
+const statementContexts = computed(() => props.question.statements ?? []);
 
 function signatureFor(did: string) {
     return [...props.question.signatures].reverse().find(signature =>
@@ -189,7 +192,7 @@ function policyOriginText() {
             </small>
 
             <div class="question-materials">
-                <div v-if="!question.materials.length" class="material-empty" :class="{ 'material-empty--readonly': !editable }">
+                <div v-if="!hasSources" class="material-empty" :class="{ 'material-empty--readonly': !editable }">
                     <Icon name="paperclip" :size="14" />
                     <span>{{ editable ? 'Материалов пока нет. Карточка не готова к запуску.' : 'Материалов нет. Политика запрещает дополнять вопрос, поэтому он не может стать готовым.' }}</span>
                 </div>
@@ -197,11 +200,36 @@ function policyOriginText() {
                     :material="material" removable updatable :readonly-reason="editable ? '' : readOnlyReason"
                     @preview="emit('preview-material', $event)" @show-map="emit('show-map-material', $event)"
                     @update="emit('update-material', $event)" @remove="emit('remove-material', $event)" />
-                <button type="button" class="drop-zone" :class="{ 'drop-zone--empty': !question.materials.length, 'drop-zone--readonly': !editable }"
+                <div v-if="statementContexts.length" class="question-statements">
+                    <strong>Утверждения-контекст: {{ statementContexts.length }}</strong>
+                    <div v-for="context in statementContexts" :key="context.id + ':' + context.version" class="statement-context-line">
+                        <div class="statement-context-line__head">
+                            <Icon name="circle-check" :size="14" />
+                            <router-link class="link-btn" :to="'/statement/' + context.id + '/' + context.version">
+                                {{ context.title }}
+                            </router-link>
+                            <span class="palette-item__version">ред. {{ context.version }}</span>
+                            <button v-if="editable" type="button" class="small-btn small-btn--danger"
+                                :aria-label="'Удалить утверждение ' + context.title + ' из вопроса'"
+                                @click.stop="emit('remove-statement', context)">
+                                <Icon name="trash-2" :size="13" />Удалить
+                            </button>
+                        </div>
+                        <p class="statement-context-excerpt">{{ context.text }}</p>
+                        <div v-if="context.researchLinks.length" class="statement-context-links">
+                            <span v-for="link in context.researchLinks" :key="link.research.id + ':' + link.research.version">
+                                <router-link :to="'/research/' + link.research.id">
+                                    {{ link.title || link.research.id }}
+                                </router-link>, версия {{ link.research.version }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="drop-zone" :class="{ 'drop-zone--empty': !hasSources, 'drop-zone--readonly': !editable }"
                     :aria-label="'Добавить материал к вопросу ' + number"
                     @click.stop="emit('add-material')">
                     <Icon name="plus" :size="14" />
-                    <span>{{ editable ? 'Перетащите материал или нажмите +' : readOnlyReason + '. Добавление недоступно' }}</span>
+                    <span>{{ editable ? 'Перетащите материал или утверждение либо нажмите +' : readOnlyReason + '. Добавление недоступно' }}</span>
                 </button>
             </div>
         </div>

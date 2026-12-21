@@ -11,7 +11,7 @@ import {
 import ResearchCatalog from '../modules/research/ResearchCatalog.vue';
 import Editor from '../modules/research/Editor.vue';
 import ResearchStart from '../modules/research/ResearchStart.vue';
-import ResearchReport from '../modules/research/ResearchReport.vue';
+import ResearchStatement from '../modules/research/ResearchStatement.vue';
 import ResearchMapPage from '../modules/research/ResearchMapPage.vue';
 import Library from '../modules/library/Library.vue';
 import Grip from '../shared/Grip.vue';
@@ -303,7 +303,8 @@ const names: Record<string, string> = {
 };
 function title(t: Tab) {
     if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ', ред. ' + t.version;
-    const prefix = t.kind === 'result' ? 'Отчёт: ' : t.kind === 'map' ? 'Карта: ' : '';
+    if (t.kind === 'statement') return 'Утверждение ' + t.id.slice(0, 8) + (t.version ? ', версия ' + t.version : '');
+    const prefix = t.kind === 'result' ? 'Утверждение: ' : t.kind === 'map' ? 'Карта: ' : '';
     const target = study(t.id);
     const label = target ? (target.title || 'Новое исследование') : (t.id || 'Не найдено');
     return names[t.kind] ?? (prefix + label);
@@ -424,7 +425,7 @@ async function perform(s: ResearchStudy, cmd: string) {
     drawer.value = '';
     try {
         if (cmd === 'Карта') { await router.push('/map/' + id); return; }
-        if (cmd === 'Отчёт' || cmd === 'Экспорт') {
+        if (cmd === 'Утверждение' || cmd === 'Отчёт' || cmd === 'Экспорт') {
             if (s.latestSuccessfulRunId) await router.push('/result/' + id + '/' + s.latestSuccessfulRunId);
             return;
         }
@@ -518,6 +519,9 @@ async function confirmDeleteStudy() {
 }
 function openResult(id: string, run: string) {
     void router.push({ name: 'result', params: { id, run } });
+}
+function openStatement(id: string, version: number) {
+    void router.push({ name: 'statement', params: { id, version } });
 }
 const researchMenuIds: ResearchActionId[] = ['open', 'map', 'runs', 'report', 'rename', 'duplicate',
     'favorite', 'archive', 'export', 'delete'];
@@ -699,8 +703,11 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             @material="findMaterial" @research="openAccountResearch" />
                         <ResearchMapPage v-else-if="t.kind === 'map'" :api="researchApi" :id="t.id"
                             @expired="emit('expired')" />
-                        <ResearchReport v-else-if="t.kind === 'result'" :api="researchApi" :research-id="t.id"
-                            :run-id="t.run" @expired="emit('expired')" />
+                        <ResearchStatement v-else-if="t.kind === 'result'" :api="researchApi" :research-id="t.id"
+                            :run-id="t.run" :active="isTabVisible(t)" @expired="emit('expired')" @saved="openStatement" />
+                        <ResearchStatement v-else-if="t.kind === 'statement'" :api="researchApi" :research-id="t.id"
+                            :statement-id="t.id" :version="t.version || undefined" :active="isTabVisible(t)"
+                            @expired="emit('expired')" @saved="openStatement" />
                         <Reader v-else-if="['document', 'report'].includes(t.kind)" :api="api"
                             :source="t.kind === 'document' ? { id: t.id, version: t.version } : undefined"
                             :geo="materials.some(m => m.key.id === t.id && m.kind === 'geojson')"
@@ -722,7 +729,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                                 <small v-if="!runs.length">Нет запусков для выбранного объекта</small>
                                 <div v-for="r in runs" :key="r.id" class="line">
                                     <time>{{ dateLabel(r.createdAt) }}</time><span>{{ runStateLabels[r.state] }}</span>
-                                    <button v-if="item && r.state === 'succeeded'" @click="openResult(item.id, r.id + ':' + r.version)">Открыть отчёт</button>
+                                    <button v-if="item && r.state === 'succeeded'" @click="openResult(item.id, r.id + ':' + r.version)">Открыть утверждение</button>
                                 </div>
                             </template>
                             <template v-else>
@@ -773,7 +780,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
             style="width:min(460px,95vw)" @update:show="value => { if (!value) deleteTarget = undefined; }">
             <div v-if="deleteTarget" class="stack">
                 <p><strong>{{ deleteTarget.title || 'Без названия' }}</strong></p>
-                <p>Удалить исследование вместе с вопросами, запусками и отчётами? Материалы останутся в библиотеке.</p>
+                <p>Удалить исследование вместе с вопросами, запусками и результатами? Материалы останутся в библиотеке.</p>
                 <div class="actions">
                     <button type="button" class="small-btn small-btn--danger" @click="confirmDeleteStudy">Удалить</button>
                     <button type="button" class="small-btn" @click="deleteTarget = undefined">Отмена</button>

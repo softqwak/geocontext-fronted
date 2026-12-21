@@ -3,12 +3,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, isRouteUnavailable } from '../../api/api.ts';
 import {
-    agentOf, canDerive, canSupplement, cloneMaterial, clonePolicy, cloneQuestion, cloneStudy,
-    fullPermissions, issuesFromFieldErrors, launchBlockReason, policyExplanation, questionEditable,
-    readinessIssues, readySummary, runStateLabels, studyEditable, unfinishedRun,
+    agentOf, canDerive, canSupplement, cloneMaterial, clonePolicy, cloneQuestion, cloneStatementContext,
+    cloneStudy, fullPermissions, issuesFromFieldErrors, launchBlockReason, policyExplanation, questionEditable,
+    readinessIssues, readySummary, runStateLabels, statementContextOf, studyEditable, unfinishedRun,
     type AgentRef, type DivergenceView, type ExtraField, type MaterialVersion, type Policy,
     type ReadinessIssue, type ResearchApi, type ResearchQuestion, type ResearchReport, type ResearchRun,
-    type ResearchStudy, type StartRunOptions, type StudyInput, type StudySnapshot,
+    type ResearchStudy, type StartRunOptions, type Statement, type StatementContext,
+    type StudyInput, type StudySnapshot,
 } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
@@ -567,6 +568,7 @@ async function addQuestion(index?: number) {
         policy: newDraftQuestionPolicy(),
         rights: { permissions: fullPermissions(), basis: 'author' },
         materials: [],
+        statements: [],
         status: 'draft',
         previous: null,
         derivedFrom: null,
@@ -737,6 +739,45 @@ function removeMaterial(question: ResearchQuestion, material: MaterialVersion) {
     changed();
     showNotice('Материал «' + material.name + '» удалён из вопроса.');
 }
+function attachStatementContext(questionId: string, context: StatementContext) {
+    if (!study.value) return;
+    const question = study.value.questions.find(item => item.id === questionId);
+    if (!question) return;
+    if (!questionEditable(question)) {
+        showNotice(policyExplanation(question, 'attach'), true);
+        return;
+    }
+    const copy = cloneStatementContext(context);
+    const list = question.statements ?? [];
+    const index = list.findIndex(item => item.id === copy.id);
+    if (index >= 0) {
+        if (list[index].version === copy.version) {
+            showNotice('Утверждение этой редакции уже добавлено к вопросу.');
+            return;
+        }
+        list.splice(index, 1, copy);
+    } else {
+        list.push(copy);
+    }
+    question.statements = list;
+    selectedQuestionId.value = question.id;
+    changed();
+    showNotice('Утверждение «' + copy.title + '» добавлено как контекст вопроса.');
+}
+function attachStatement(questionId: string, statement: Statement) {
+    attachStatementContext(questionId, statementContextOf(statement));
+}
+function removeStatementContext(question: ResearchQuestion, context: StatementContext) {
+    if (!questionEditable(question)) {
+        showNotice(policyExplanation(question, 'attach'), true);
+        return;
+    }
+    const target = study.value?.questions.find(item => item.id === question.id);
+    if (!target) return;
+    target.statements = (target.statements ?? []).filter(item => !(item.id === context.id && item.version === context.version));
+    changed();
+    showNotice('Утверждение «' + context.title + '» удалено из контекста вопроса.');
+}
 async function updateMaterial(question: ResearchQuestion, material: MaterialVersion) {
     if (!questionEditable(question)) {
         showNotice(policyExplanation(question, 'attach'), true);
@@ -788,12 +829,18 @@ function dragTypes(event: DragEvent) {
 function isMaterialDrag(event: DragEvent) {
     return dragTypes(event).includes('application/x-geocontext-material');
 }
+function isStatementDrag(event: DragEvent) {
+    return dragTypes(event).includes('application/x-geocontext-statement');
+}
+function isSourceDrag(event: DragEvent) {
+    return isMaterialDrag(event) || isStatementDrag(event);
+}
 function isQuestionDrag(event: DragEvent) {
     return dragTypes(event).includes('application/x-geocontext-question')
         || dragTypes(event).includes('application/x-geocontext-question-move');
 }
 function onCardDragOver(question: ResearchQuestion, event: DragEvent) {
-    if (!isMaterialDrag(event)) return;
+    if (!isSourceDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
     const allowed = questionEditable(question);
@@ -802,13 +849,23 @@ function onCardDragOver(question: ResearchQuestion, event: DragEvent) {
     dropReason.value = allowed ? '' : policyExplanation(question, 'attach');
 }
 function onCardDrop(question: ResearchQuestion, event: DragEvent) {
-    if (!isMaterialDrag(event)) return;
+    if (!isSourceDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
     dropOnQuestion.value = null;
     dropReason.value = '';
     if (!questionEditable(question)) {
         showNotice(policyExplanation(question, 'attach'), true);
+        return;
+    }
+    if (isStatementDrag(event)) {
+        const rawStatement = event.dataTransfer?.getData('application/x-geocontext-statement');
+        if (!rawStatement) return;
+        try {
+            attachStatementContext(question.id, JSON.parse(rawStatement) as StatementContext);
+        } catch {
+            showNotice('Не удалось прочитать перетаскиваемое утверждение.', true);
+        }
         return;
     }
     const raw = event.dataTransfer?.getData('application/x-geocontext-material');
@@ -820,7 +877,7 @@ function onCardDrop(question: ResearchQuestion, event: DragEvent) {
     }
 }
 function onCardDragLeave(question: ResearchQuestion, event: DragEvent) {
-    if (!isMaterialDrag(event)) return;
+    if (!isSourceDrag(event)) return;
     const current = event.currentTarget as HTMLElement;
     const related = event.relatedTarget as Node | null;
     if (related && current.contains(related)) return;
@@ -933,6 +990,13 @@ function onPaletteAddMaterial(material: MaterialVersion) {
 }
 function onPaletteAddQuestion(question: ResearchQuestion) {
     insertCounterpartyQuestion(question);
+}
+function onPaletteAddStatement(statement: Statement) {
+    if (!selectedQuestionId.value) {
+        showNotice('Сначала выберите карточку вопроса.', true);
+        return;
+    }
+    attachStatement(selectedQuestionId.value, statement);
 }
 function onPaletteHighlight(value: { materials: MaterialVersion[]; question?: ResearchQuestion } | null) {
     if (!value) {
@@ -1250,6 +1314,7 @@ onUnmounted(() => {
                             @close="paletteOpen = false"
                             @add-material="onPaletteAddMaterial"
                             @add-question="onPaletteAddQuestion"
+                            @add-statement="onPaletteAddStatement"
                             @highlight="onPaletteHighlight" />
 
                         <div class="questions-column">
@@ -1291,6 +1356,7 @@ onUnmounted(() => {
                                         @menu="onQuestionMenu(question, index, $event)"
                                         @add-material="addMaterialToQuestion(question)"
                                         @remove-material="removeMaterial(question, $event)"
+                                        @remove-statement="removeStatementContext(question, $event)"
                                         @update-material="updateMaterial(question, $event)"
                                         @preview-material="openPreview"
                                         @show-map-material="showOnMap"
