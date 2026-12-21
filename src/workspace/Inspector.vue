@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import type { GeoContextApi } from '../api/api.ts';
 import { supportedField, type FormDefinition, dateLabel, indexLabels, type Material, type Research, type VersionRef } from '../api/contract.ts';
+import CopyableId from '../shared/CopyableId.vue';
 
 const props = defineProps<{ api: GeoContextApi; item?: Research; source?: VersionRef; studies: Research[];
     attributes?: Record<string, unknown>; run?: string }>();
 const emit = defineEmits<{ source: [key: VersionRef]; event: [text: string, error: boolean] }>();
 const fields = shallowRef<FormDefinition['fields']>([]);
+const form = shallowRef<FormDefinition>();
 function display(field: FormDefinition['fields'][number]) {
     const value = props.item?.values[field.id];
     const supported = supportedField(field);
@@ -16,9 +18,14 @@ function display(field: FormDefinition['fields'][number]) {
 }
 const versions = shallowRef<Material[]>([]);
 const names = shallowRef<string[]>([]);
+const selectedMaterial = computed(() => props.source
+    ? versions.value.find(m => m.key.version === props.source?.version) : undefined);
+const usingStudies = computed(() => props.source
+    ? props.studies.filter(s => s.materials.some(k => k.id === props.source!.id)).length : 0);
 watch(() => [props.item, props.source] as const, async ([item, source], _, cleanup) => {
     let active = true;
     cleanup(() => { active = false; });
+    form.value = undefined;
     fields.value = [];
     versions.value = [];
     names.value = [];
@@ -27,10 +34,11 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
             const result = await props.api.versions(source.id);
             if (active) versions.value = result;
         } else if (item) {
-            const form = await props.api.form(item.form);
+            const definition = await props.api.form(item.form);
             const list = await Promise.all(item.materials.map(k => props.api.material(k)));
             if (active) {
-                fields.value = form.fields;
+                form.value = definition;
+                fields.value = definition.fields;
                 names.value = list.map(m => m.name);
             }
         }
@@ -53,10 +61,19 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                         Версия {{ m.key.version }}: {{ m.name }}
                     </option>
                 </select>
-                <dl v-for="m in versions.filter(m => m.key.version === source?.version)" :key="m.key.id">
-                    <dt>Формат</dt><dd>{{ m.mediaType }}</dd>
-                    <dt>Индекс</dt><dd>{{ indexLabels[m.indexStatus] }}</dd>
-                    <dt>Создан</dt><dd>{{ dateLabel(m.createdAt) }}</dd>
+            </details>
+            <details v-if="selectedMaterial" open>
+                <summary>Технические сведения</summary>
+                <dl>
+                    <dt>ID</dt><dd><CopyableId :value="selectedMaterial.key.id" label="ID материала" /></dd>
+                    <dt>Версия</dt><dd>{{ selectedMaterial.key.version }}</dd>
+                    <dt>Имя</dt><dd>{{ selectedMaterial.name }}</dd>
+                    <dt>Тип</dt><dd>{{ selectedMaterial.kind === 'geojson' ? 'GeoJSON' : 'Документ' }}</dd>
+                    <dt>MIME</dt><dd>{{ selectedMaterial.mediaType }}</dd>
+                    <dt>Статус индексации</dt><dd>{{ indexLabels[selectedMaterial.indexStatus] }}</dd>
+                    <dt>Создан</dt><dd>{{ dateLabel(selectedMaterial.createdAt) }}</dd>
+                    <dt>Создан (ISO)</dt><dd><code class="identifier">{{ selectedMaterial.createdAt }}</code></dd>
+                    <dt>В исследованиях</dt><dd>{{ usingStudies }}</dd>
                 </dl>
             </details>
             <details open>
@@ -72,7 +89,6 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                     <dt>Название</dt><dd><strong>{{ item.title }}</strong></dd>
                     <dt>Версия</dt><dd>{{ item.key.version }}</dd>
                     <dt>Изменено</dt><dd>{{ dateLabel(item.updatedAt) }}</dd>
-                    <dt v-if="run">Запуск</dt><dd v-if="run">{{ run }}</dd>
                 </dl>
             </details>
             <details open>
@@ -87,7 +103,32 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                     {{ names[i] ?? k.id }}, ред. {{ k.version }}
                 </button>
             </details>
-            <details><summary>Технические сведения</summary>{{ item.key.id }}, форма {{ item.form.id }} v{{ item.form.version }}</details>
+            <details open>
+                <summary>Технические сведения</summary>
+                <dl>
+                    <dt>ID</dt><dd><CopyableId :value="item.key.id" label="ID исследования" /></dd>
+                    <dt>Версия</dt><dd>{{ item.key.version }}</dd>
+                    <template v-if="form?.title">
+                        <dt>Форма</dt><dd>{{ form.title }}</dd>
+                    </template>
+                    <dt>ID формы</dt><dd><CopyableId :value="item.form.id" label="ID формы" /></dd>
+                    <dt>Версия формы</dt><dd>{{ item.form.version }}</dd>
+                    <template v-if="form">
+                        <dt>ID схемы</dt><dd><CopyableId :value="form.schemaId" label="ID схемы" /></dd>
+                        <dt>Версия схемы</dt><dd>{{ form.schemaVersion }}</dd>
+                        <dt>Версия формата</dt><dd>{{ form.formatVersion }}</dd>
+                    </template>
+                    <dt>Изменено</dt><dd>{{ dateLabel(item.updatedAt) }}</dd>
+                    <dt>Изменено (ISO)</dt><dd><code class="identifier">{{ item.updatedAt }}</code></dd>
+                    <template v-if="run">
+                        <dt>Текущий запуск</dt><dd><CopyableId :value="run" label="ID текущего запуска" /></dd>
+                    </template>
+                    <template v-if="item.latestSuccessfulRunId">
+                        <dt>Последний успешный запуск</dt><dd><CopyableId :value="item.latestSuccessfulRunId" label="ID успешного запуска" /></dd>
+                    </template>
+                    <dt>Материалов</dt><dd>{{ item.materials.length }}</dd>
+                </dl>
+            </details>
         </template>
         <p v-else>Выберите строку исследования или откройте материал.</p>
     </div>

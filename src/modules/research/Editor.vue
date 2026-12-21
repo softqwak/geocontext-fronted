@@ -167,7 +167,7 @@ onUnmounted(() => {
                 <n-button :disabled="!!blocked || locked" @click="picker = true">Материалы исследования: {{ materials.length }}</n-button>
                 <n-button :disabled="!study" @click="emit('map')">Карта</n-button>
             </div>
-            <n-modal v-model:show="picker" preset="card" title="Материалы" style="width:min(920px,95vw)">
+            <n-modal v-model:show="picker" preset="card" title="Материалы исследования" style="width:min(920px,95vw)">
                 <div class="picker" :inert="blocked || locked">
                     <Library :api="api" :demo="demo" :selected="materials" @expired="emit('expired')"
                         @inspect="picker = false; emit('inspect', $event)" @search="picker = false; emit('search', $event)"

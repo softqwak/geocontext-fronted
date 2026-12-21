@@ -9,6 +9,8 @@ import Icon from '../../shared/Icon.vue';
 import StudyCells from './StudyCells.vue';
 import StudyCard from './StudyCard.vue';
 import DataGrid from '../../shared/DataGrid.vue';
+import { menuOptions } from '../../workspace/commands.ts';
+import { resolveResearchActions, type ResearchActionId } from './actions.ts';
 
 const props = defineProps<{ api: GeoContextApi; list: Research[]; materials?: Material[]; selected?: string; reload: () => Promise<void>;
     editable: (id: string) => boolean }>();
@@ -45,6 +47,8 @@ const columns = [
     { label: 'Мат.', width: 68 }, { label: 'Вер.', width: 68 }, { label: 'Изменено', width: 170 },
 ];
 const visible = ref(columns.map(c => c.label));
+const columnsOpen = ref(false);
+watch(view, value => { if (value !== 'table') columnsOpen.value = false; });
 const menu = shallowRef<{ item: Research; x: number; y: number }>();
 function context(item: Research, event: MouseEvent) {
     emit('select', item);
@@ -73,10 +77,21 @@ watch(error, text => { if (text) emit('event', text); });
 defineExpose({ filter, query, choose });
 const duplicates = new Map<string,string>();
 
+const contextActions: ResearchActionId[] = ['runs', 'rename', 'duplicate', 'favorite', 'archive', 'export', 'delete'];
 function options(s: Research) {
-    return ['Переименовать', 'Дублировать', s.favorite ? 'Из избранного' : 'В избранное',
-        'История запусков', 'Экспорт', s.archived ? 'Восстановить' : 'В архив', 'Удалить']
-        .map(label => ({ label, key: label }));
+    return menuOptions(resolveResearchActions(contextActions, {
+        favorite: s.favorite,
+        archived: s.archived,
+        successfulRun: !!s.latestSuccessfulRunId,
+        editable: props.editable(s.key.id),
+    }).map(action => ({
+        key: action.command,
+        label: action.label,
+        group: action.group,
+        disabled: action.disabled,
+        reason: action.reason,
+        danger: action.danger,
+    })));
 }
 
 async function run(task: () => Promise<void>) {
@@ -160,7 +175,7 @@ function apply() {
                 </template>
                 <select v-model="status" aria-label="Статус"><option value="">Любой статус</option><option>Есть отчёт</option><option>Черновик</option></select>
             </n-popover>
-            <n-popover trigger="click">
+            <n-popover v-if="view === 'table'" v-model:show="columnsOpen" trigger="click">
                 <template #trigger>
                     <button class="tool-btn"><Icon name="sliders-horizontal" :size="14" />Столбцы<Icon name="chevron-down" :size="13" /></button>
                 </template>

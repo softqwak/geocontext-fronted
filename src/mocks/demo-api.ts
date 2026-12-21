@@ -2,23 +2,35 @@ import { parseGeo } from '../modules/map/geo.ts';
 import { demoStore } from './demo-store.ts';
 import { ApiError, readJson } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
-import { isForm, isReport } from '../api/contract.ts';
+import { isForm, isReport, ownerCapabilities, viewerCapabilities, type Capabilities } from '../api/contract.ts';
 
 const sessionKey = 'geocontext.demo.session.v1';
+
+export type DemoOptions = { owner?: boolean };
 
 export function createDemoApi(
     storage: Storage = globalThis.sessionStorage,
     request: typeof fetch = globalThis.fetch.bind(globalThis),
     now = Date.now,
     workspace: Storage = globalThis.localStorage ?? storage,
+    options: DemoOptions = {},
 ): GeoContextApi {
+    const capabilities: Capabilities = options.owner === false
+        ? { ...viewerCapabilities }
+        : { ...ownerCapabilities };
+
     async function session() {
         const expires = Number(storage.getItem(sessionKey));
         if (!Number.isFinite(expires) || expires <= now()) {
             storage.removeItem(sessionKey);
             return null;
         }
-        return { agent: { id: 'demo-agent', name: 'Учебный агент' }, expiresAt: new Date(expires).toISOString() };
+        return {
+            agent: { id: 'demo-agent', name: 'Учебный агент' },
+            expiresAt: new Date(expires).toISOString(),
+            capabilities: { ...capabilities },
+            demo: true,
+        };
     }
 
     async function requireSession() {
@@ -27,7 +39,12 @@ export function createDemoApi(
         }
     }
 
-    const store = demoStore(workspace, requireSession, now);
+    async function requireOwner() {
+        if (!await session()) throw new ApiError(401, 'unauthenticated');
+        if (options.owner === false) throw new ApiError(403, 'forbidden');
+    }
+
+    const store = demoStore(workspace, requireSession, now, requireOwner);
     async function report(runId: string) {
         if (runId !== 'demo-run') return store.report(runId);
         await store.get('boundary');

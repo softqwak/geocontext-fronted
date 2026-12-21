@@ -2,6 +2,7 @@
 import type { Research } from '../../api/contract.ts';
 import { dateLabel } from '../../api/contract.ts';
 import Icon from '../../shared/Icon.vue';
+import { favoriteActionLabel } from './actions.ts';
 
 defineProps<{ item: Research; columns: string[]; renaming: boolean; busy: boolean }>();
 const name = defineModel<string>({ required: true });
@@ -10,9 +11,9 @@ const emit = defineEmits<{ action: [label: string]; apply: []; cancel: []; menu:
 
 <template>
     <button class="icon-btn" :disabled="busy" :class="{ active: item.favorite }"
-        :aria-label="item.favorite ? 'Из избранного' : 'В избранное'"
-        :title="item.favorite ? 'Убрать из избранного' : 'В избранное'"
-        @click.stop="emit('action', item.favorite ? 'Из избранного' : 'В избранное')">
+        :aria-label="favoriteActionLabel(item.favorite)"
+        :title="favoriteActionLabel(item.favorite)"
+        @click.stop="emit('action', favoriteActionLabel(item.favorite))">
         <Icon name="star" :size="15" :filled="item.favorite" />
     </button>
     <input v-if="renaming" v-model="name" aria-label="Новое название" :disabled="busy"
