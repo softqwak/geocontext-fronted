@@ -1,10 +1,15 @@
 import { ApiError } from '../api/api.ts';
 import { parseGeo } from '../modules/map/geo.ts';
-import { same, finished, type ReportDefinition, type Run, content } from '../api/contract.ts';
-import type { Content, FormDefinition, Material, Research, RunSummary, VersionRef } from '../api/contract.ts';
+import { same, finished, isRagUpdate, ragFields, type ReportDefinition, type Run, content } from '../api/contract.ts';
+import type {
+    Content, FormDefinition, LlmKeyInput, LlmKeyStatus, Material, NodeStatus, Operation, OperationDefinition,
+    PersonalStats, RagConfig, RagUpdate, RagUpdateResult, Research, RunSummary, StatsPeriodKind, VersionRef,
+} from '../api/contract.ts';
 
 type Entry = { material: Material; text: string };
 type Job = { run: Run; key: string; fail: boolean; report?: ReportDefinition };
+type KeyReceipt = { key: string; body: string; result: LlmKeyStatus };
+type OperationReceipt = { key: string; operationId: string; resultId: string };
 type Database = {
     jobs: Job[];
     studies: Research[];
@@ -12,10 +17,68 @@ type Database = {
     entries: Entry[];
     forms: FormDefinition[];
     receipts: { operation: string; key: string; body: string; result: Research | Material }[];
+    rag: RagConfig;
+    llmKey: LlmKeyStatus;
+    operations: Operation[];
+    keyReceipts: KeyReceipt[];
+    operationReceipts: OperationReceipt[];
 };
 const shared = { id: 'demo-material', version: 1 };
 const reportSource = { ...shared, version: 2 };
 const day = (n: number) => new Date(Date.UTC(2026, 11, n, 9)).toISOString();
+const dayMs = 24 * 60 * 60 * 1000;
+
+function defaultRag(): RagConfig {
+    return {
+        version: 3, enabled: true, searchMode: 'semantic', topK: 5, threshold: 0.35,
+        chunkSize: 800, chunkOverlap: 120, embeddingModel: 'demo-embed', generationModel: 'demo-local',
+        provider: 'local', monthlyLimit: { amount: 10, currency: 'USD' }, onLimit: 'block',
+        updatedAt: day(8), demo: true,
+    };
+}
+
+function defaultKey(): LlmKeyStatus {
+    return { configured: true, provider: 'local', model: 'demo-local', updatedAt: day(8), demo: true };
+}
+
+function seedOperations(): Operation[] {
+    return [
+        {
+            demo: true, id: 'demo-op-failed', operationId: 'reindex-library', title: 'Переиндексация библиотеки',
+            state: 'failed', createdAt: day(11), updatedAt: day(11),
+            initiator: { id: 'demo-agent', name: 'Учебный агент' },
+            progress: { step: 'Ошибка', completed: 1, total: 2 }, result: null,
+            failure: { status: 503, title: 'Учебный сбой', code: 'unavailable' },
+        },
+        {
+            demo: true, id: 'demo-op-reindex', operationId: 'reindex-library', title: 'Переиндексация библиотеки',
+            state: 'succeeded', createdAt: day(9), updatedAt: day(9),
+            initiator: { id: 'demo-agent', name: 'Учебный агент' },
+            progress: { step: 'Готово', completed: 2, total: 2 },
+            result: { summary: 'Учебный индекс пересобран', at: day(9) }, failure: null,
+        },
+    ];
+}
+
+export function demoOperationDefinitions(): OperationDefinition[] {
+    return [
+        {
+            demo: true, id: 'reindex-library', title: 'Переиндексация библиотеки',
+            description: 'Пересобрать поисковый индекс по материалам узла.',
+            available: true, blockedReason: null, confirmationRequired: true, destructive: false,
+        },
+        {
+            demo: true, id: 'create-backup', title: 'Создать копию',
+            description: 'Резервная копия узла появится после подключения хранилища копий.',
+            available: false, blockedReason: 'not_connected', confirmationRequired: true, destructive: false,
+        },
+        {
+            demo: true, id: 'vacuum-storage', title: 'Очистить хранилище',
+            description: 'Операция обслуживания хранилища ещё не подключена.',
+            available: false, blockedReason: 'not_connected', confirmationRequired: true, destructive: true,
+        },
+    ];
+}
 
 function examples(): Database {
     function study(id: string, title: string, date: number, ref = shared): Research {
@@ -32,6 +95,8 @@ function examples(): Database {
     }
     return {
         jobs: [], receipts: [], forms: [], deleted: [],
+        rag: defaultRag(), llmKey: defaultKey(), operations: seedOperations(),
+        keyReceipts: [], operationReceipts: [],
         studies: [
             study('park', 'Участок у городского парка', 18),
             study('trail', 'Пешеходный маршрут вдоль реки', 15),
@@ -55,14 +120,42 @@ export function demoHistory(id: string): RunSummary[] {
     ] : [];
 }
 
-export function demoStore(storage: Storage, requireSession: () => Promise<void>, now: () => number) {
+function fingerprint(text: string) {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function dateInZone(timeZone: string, date: Date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(date);
+    const value = (type: string) => parts.find(part => part.type === type)?.value ?? '';
+    return value('year') + '-' + value('month') + '-' + value('day');
+}
+
+export function demoStore(
+    storage: Storage,
+    requireSession: () => Promise<void>,
+    now: () => number,
+    requireOwner: () => Promise<void> = async () => {},
+) {
     const name = 'geocontext.demo.workspace.v2';
-    async function transaction<T>(change: (db: Database) => T, write = false) {
+    async function transaction<T>(change: (db: Database) => T, write = false, owner = false) {
         async function execute() {
             await requireSession();
+            if (owner) await requireOwner();
             const raw = storage.getItem(name);
             const db: Database = raw ? JSON.parse(raw) : examples();
             db.jobs ??= [];
+            db.rag ??= defaultRag();
+            db.llmKey ??= defaultKey();
+            db.operations ??= seedOperations();
+            db.keyReceipts ??= [];
+            db.operationReceipts ??= [];
             const result = change(db);
             if (write) storage.setItem(name, JSON.stringify(db));
             return result;
@@ -161,6 +254,149 @@ export function demoStore(storage: Storage, requireSession: () => Promise<void>,
         };
         run.state = 'succeeded';
         find(db, study.key.id).latestSuccessfulRunId = run.id;
+    }
+
+    function buildStats(period: StatsPeriodKind, timezone: string): PersonalStats {
+        if (period !== '7d' && period !== '30d' && period !== 'all') throw new ApiError(422, 'validation_failed');
+        try {
+            new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date(now()));
+        } catch {
+            throw new ApiError(422, 'validation_failed');
+        }
+        const end = now();
+        const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
+        const activity: PersonalStats['activity'][number][] = [];
+        for (let offset = days - 1; offset >= 0; offset--) {
+            const date = new Date(end - offset * dayMs);
+            const index = offset + 1;
+            const studies = offset % 5 === 0 ? 1 : 0;
+            const files = offset % 3 === 0 ? 1 : 0;
+            const runsSucceeded = offset % 4 === 0 ? 1 : 0;
+            const runsFailed = offset % 11 === 0 ? 1 : 0;
+            const reports = offset % 6 === 0 ? 1 : 0;
+            const llmRequests = runsSucceeded * 3 + (offset % 4);
+            activity.push({
+                date: dateInZone(timezone, date),
+                studies,
+                recordBytes: studies * (2048 * (index % 7 + 1)),
+                files,
+                fileBytes: files * (1536 * (index % 5 + 1)),
+                runsSucceeded,
+                runsFailed,
+                reports,
+                llmRequests,
+                inputTokens: llmRequests * 120,
+                outputTokens: llmRequests * 45,
+            });
+        }
+        const sum = (pick: (day: (typeof activity)[number]) => number) => activity.reduce((total, item) => total + pick(item), 0);
+        const studies = sum(item => item.studies);
+        const files = sum(item => item.files);
+        const succeeded = sum(item => item.runsSucceeded);
+        const failed = sum(item => item.runsFailed);
+        const llmRequests = sum(item => item.llmRequests);
+        const inputTokens = sum(item => item.inputTokens);
+        const outputTokens = sum(item => item.outputTokens);
+        const amount = Math.round((inputTokens * 0.0000015 + outputTokens * 0.000004) * 1000) / 1000;
+        return {
+            demo: true,
+            period: {
+                kind: period,
+                from: period === 'all' ? null : new Date(end - days * dayMs).toISOString(),
+                to: new Date(end).toISOString(),
+                timezone,
+            },
+            generatedAt: new Date(end).toISOString(),
+            studies: { created: studies, recordBytes: sum(item => item.recordBytes) },
+            files: { uploaded: files, bytes: sum(item => item.fileBytes) },
+            runs: { total: succeeded + failed, succeeded, failed },
+            reports: { completed: sum(item => item.reports) },
+            llm: {
+                requests: llmRequests, inputTokens, outputTokens,
+                estimatedCost: { amount, currency: 'USD', tariffPeriod: 'month', estimated: true },
+            },
+            activity,
+            errors: [
+                {
+                    id: 'demo-error-run', kind: 'run', title: 'Учебный сбой запуска', code: 'unavailable',
+                    occurredAt: new Date(end - 2 * dayMs).toISOString(), researchId: 'boundary', runId: 'demo-failure',
+                    material: null,
+                },
+                {
+                    id: 'demo-error-index', kind: 'indexing', title: 'Учебный материал с ошибкой индексации',
+                    code: 'indexing_failed', occurredAt: new Date(end - 4 * dayMs).toISOString(),
+                    researchId: null, runId: null, material: { id: 'demo-broken', version: 1 },
+                },
+            ],
+        };
+    }
+
+    function buildNode(db: Database): NodeStatus {
+        const time = new Date(now()).toISOString();
+        const keyStatus = { ...db.llmKey };
+        return {
+            demo: true,
+            checkedAt: time,
+            staleAfterSeconds: 60,
+            status: 'ok',
+            node: { id: 'demo-node', name: 'Учебный узел' },
+            services: [
+                { id: 'gateway', role: 'gateway', name: 'Шлюз', version: '0.3.0', status: 'ok', available: true, latencyMs: 12, queue: 0 },
+                { id: 'database', role: 'database', name: 'База данных', version: '0.2', status: 'ok', available: true, latencyMs: 4 },
+                { id: 'indexer', role: 'indexer', name: 'Индексатор', version: '0.2', status: 'ok', available: true, queue: 1 },
+                { id: 'llm', role: 'llm', name: 'Языковая модель', version: null, status: 'ok', available: true, latencyMs: null },
+            ],
+            dependencies: [
+                { from: 'gateway', to: 'database', kind: 'sql' },
+                { from: 'gateway', to: 'indexer', kind: 'http' },
+                { from: 'indexer', to: 'llm', kind: 'http' },
+            ],
+            storage: {
+                databaseBytes: 7340032, libraryBytes: 12582912, indexBytes: 4194304, measuredAt: time,
+            },
+            llm: {
+                provider: keyStatus.configured ? keyStatus.provider : null,
+                model: keyStatus.configured ? keyStatus.model : null,
+                keyStatus,
+                providers: [
+                    { id: 'local', name: 'Локальная модель', kind: 'local', models: ['demo-local', 'demo-local-small'] },
+                    { id: 'demo-cloud', name: 'Учебный провайдер', kind: 'external', models: ['demo-cloud-model'] },
+                ],
+                usage: {
+                    requests: 42, inputTokens: 5040, outputTokens: 1890,
+                    estimatedCost: { amount: 0.015, currency: 'USD', tariffPeriod: 'month', estimated: true },
+                },
+            },
+            sections: {
+                monitoring: { available: true, reason: null, writable: true },
+                rag: { available: true, reason: null, writable: true },
+                keys: { available: true, reason: null, writable: true },
+                operations: { available: true, reason: null, writable: true },
+                links: { available: false, reason: 'not_connected', writable: false },
+                copies: { available: false, reason: 'not_connected', writable: false },
+            },
+        };
+    }
+
+    function advanceOperation(item: Operation) {
+        if (item.state === 'queued') {
+            item.state = 'running';
+            item.progress = { step: 'Индексация', completed: 1, total: 2 };
+            item.updatedAt = new Date(now()).toISOString();
+        } else if (item.state === 'running') {
+            const time = new Date(now()).toISOString();
+            item.state = 'succeeded';
+            item.progress = { step: 'Готово', completed: 2, total: 2 };
+            item.result = { summary: 'Учебная операция завершена', at: time };
+            item.updatedAt = time;
+        }
+    }
+
+    function operation(db: Database, id: string) {
+        const item = db.operations.find(entry => entry.id === id);
+        if (!item) throw new ApiError(404, 'not_found');
+        advanceOperation(item);
+        return item;
     }
 
     return {
@@ -299,5 +535,101 @@ export function demoStore(storage: Storage, requireSession: () => Promise<void>,
                 return material;
             }), true);
         },
+        stats: (period: StatsPeriodKind, timezone: string) => transaction(() => buildStats(period, timezone)),
+        node: () => transaction(db => buildNode(db)),
+        rag: () => transaction(db => db.rag),
+        updateRag: (body: RagUpdate) => transaction(db => {
+            if (!isRagUpdate(body)) throw new ApiError(422, 'validation_failed');
+            if (body.version !== db.rag.version) throw new ApiError(409, 'version_conflict');
+            const changed = ragFields.filter(field => JSON.stringify(db.rag[field]) !== JSON.stringify(body[field]));
+            const indexFields = new Set(['chunkSize', 'chunkOverlap', 'embeddingModel', 'provider']);
+            const reindexRequired = changed.some(field => indexFields.has(field));
+            const config: RagConfig = {
+                version: db.rag.version + 1,
+                enabled: body.enabled,
+                searchMode: body.searchMode,
+                topK: body.topK,
+                threshold: body.threshold,
+                chunkSize: body.chunkSize,
+                chunkOverlap: body.chunkOverlap,
+                embeddingModel: body.embeddingModel,
+                generationModel: body.generationModel,
+                provider: body.provider,
+                monthlyLimit: body.monthlyLimit === null ? null : { ...body.monthlyLimit },
+                onLimit: body.onLimit,
+                updatedAt: new Date(now()).toISOString(),
+                demo: true,
+            };
+            db.rag = config;
+            const result: RagUpdateResult = {
+                demo: true, config,
+                effectiveForNewRuns: changed,
+                reindexRequired,
+                reindexReason: reindexRequired ? 'Изменились параметры индексации' : null,
+            };
+            return result;
+        }, true, true),
+        setLlmKey: (body: LlmKeyInput, key: string) => transaction(db => {
+            if (!body || typeof body.provider !== 'string' || body.provider.length === 0
+                || typeof body.apiKey !== 'string' || body.apiKey.length === 0 || body.apiKey.length > 4096
+                || (body.model !== undefined && body.model !== null && typeof body.model !== 'string')
+                || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(key)) {
+                throw new ApiError(422, 'validation_failed');
+            }
+            const signature = JSON.stringify({
+                provider: body.provider, model: body.model ?? null, key: fingerprint(body.apiKey),
+            });
+            const old = db.keyReceipts.find(receipt => receipt.key === key);
+            if (old) {
+                if (old.body !== signature) throw new ApiError(409, 'conflict');
+                return old.result;
+            }
+            const status: LlmKeyStatus = {
+                demo: true, configured: true, provider: body.provider,
+                model: body.model ?? db.llmKey.model ?? 'demo-local',
+                updatedAt: new Date(now()).toISOString(),
+            };
+            db.llmKey = status;
+            db.keyReceipts.push({ key, body: signature, result: status });
+            return status;
+        }, true, true),
+        removeLlmKey: () => transaction(db => {
+            db.llmKey = { demo: true, configured: false, provider: null, model: null, updatedAt: null };
+        }, true, true),
+        operations: () => transaction(() => demoOperationDefinitions()),
+        startOperation: (operationId: string, key: string) => transaction(db => {
+            if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(key)) throw new ApiError(422, 'validation_failed');
+            const old = db.operationReceipts.find(receipt => receipt.key === key);
+            if (old) {
+                if (old.operationId !== operationId) throw new ApiError(409, 'conflict');
+                const previous = db.operations.find(item => item.id === old.resultId);
+                if (!previous) throw new ApiError(404, 'not_found');
+                return previous;
+            }
+            const definition = demoOperationDefinitions().find(item => item.id === operationId);
+            if (!definition) throw new ApiError(404, 'not_found');
+            if (!definition.available) throw new ApiError(409, 'conflict');
+            if (db.operations.some(item => item.operationId === operationId
+                && (item.state === 'queued' || item.state === 'running'))) throw new ApiError(409, 'conflict');
+            const time = new Date(now()).toISOString();
+            const created: Operation = {
+                demo: true,
+                id: 'demo-op-' + (db.operations.length + 1),
+                operationId,
+                title: definition.title,
+                state: 'queued',
+                createdAt: time,
+                updatedAt: time,
+                initiator: { id: 'demo-agent', name: 'Учебный агент' },
+                progress: null,
+                result: null,
+                failure: null,
+            };
+            db.operations.unshift(created);
+            db.operationReceipts.push({ key, operationId, resultId: created.id });
+            return created;
+        }, true, true),
+        operation: (id: string) => transaction(db => operation(db, id), true),
+        operationLog: () => transaction(db => [...db.operations]),
     };
 }

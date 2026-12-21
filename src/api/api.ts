@@ -1,5 +1,13 @@
-import { isStatus, type Run, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession } from './contract.ts';
-import type { Content, Snapshot, Research, Hit, Mode, Material, RunSummary, VersionRef, FormDefinition, ReportDefinition, Session } from './contract.ts';
+import {
+    isStatus, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession,
+    isPersonalStats, isNodeStatus, isRagConfig, isRagUpdateResult, isLlmKeyStatus, isOperationCatalog,
+    isOperation,
+} from './contract.ts';
+import type {
+    Content, Snapshot, Research, Hit, Mode, Material, RunSummary, Run, VersionRef, FormDefinition, ReportDefinition,
+    Session, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate, RagUpdateResult, LlmKeyInput,
+    LlmKeyStatus, OperationDefinition, Operation,
+} from './contract.ts';
 
 export interface GeoContextApi {
     session(): Promise<Session | null>;
@@ -24,6 +32,16 @@ export interface GeoContextApi {
     decide(id: string, accepted: VersionRef[]): Promise<Run>;
     exportRun(id: string, format: 'json' | 'geojson'): Promise<object>;
     report(runId: string): Promise<ReportDefinition>;
+    stats(period: StatsPeriodKind, timezone: string): Promise<PersonalStats>;
+    node(): Promise<NodeStatus>;
+    rag(): Promise<RagConfig>;
+    updateRag(body: RagUpdate): Promise<RagUpdateResult>;
+    setLlmKey(body: LlmKeyInput, key: string): Promise<LlmKeyStatus>;
+    removeLlmKey(): Promise<void>;
+    operations(): Promise<OperationDefinition[]>;
+    startOperation(operationId: string, key: string): Promise<Operation>;
+    operation(id: string): Promise<Operation>;
+    operationLog(): Promise<Operation[]>;
 }
 
 export class ApiError extends Error {
@@ -37,6 +55,13 @@ export class ApiError extends Error {
         this.code = code;
         this.correlationId = correlationId;
     }
+}
+
+export function isRouteUnavailable(error: unknown): boolean {
+    return error instanceof ApiError && (
+        error.status === 404 || error.status === 405 || error.status === 501
+        || (error.status === 503 && (error.code === 'unavailable' || error.code === 'not_connected'))
+    );
 }
 
 export async function readJson<T>(response: Response, accepts: (value: unknown) => value is T): Promise<T> {
@@ -150,5 +175,36 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         async report(runId) {
             return readJson(await send('/runs/' + encodeURIComponent(runId) + '/report'), isReport);
         },
+        async stats(period, timezone) {
+            const query = new URLSearchParams({ period, timezone });
+            return readJson(await send('/me/stats?' + query), isPersonalStats);
+        },
+        async node() {
+            return readJson(await send('/node'), isNodeStatus);
+        },
+        async rag() {
+            return readJson(await send('/node/rag'), isRagConfig);
+        },
+        async updateRag(body) {
+            return readJson(await send('/node/rag', 'PUT', body), isRagUpdateResult);
+        },
+        async setLlmKey(body, key) {
+            return readJson(await send('/node/llm/key', 'PUT', body, keyed(key)), isLlmKeyStatus);
+        },
+        async removeLlmKey() {
+            const response = await send('/node/llm/key', 'DELETE');
+            if (response.status !== 204) await readJson(response, (_): _ is never => false);
+        },
+        async operations() {
+            const catalog = await readJson(await send('/node/operations'), isOperationCatalog);
+            return catalog.items;
+        },
+        async startOperation(operationId, key) {
+            return readJson(await send('/operations', 'POST', { operationId }, keyed(key)), isOperation);
+        },
+        async operation(id) {
+            return readJson(await send('/operations/' + encodeURIComponent(id)), isOperation);
+        },
+        operationLog: () => list(pages('/operations'), isOperation),
     };
 }
