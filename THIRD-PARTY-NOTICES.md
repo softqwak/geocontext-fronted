@@ -4,9 +4,11 @@
 
 | Пакет | Версия | Лицензия | Область |
 |---|---|---|---|
-| vue | 3.5.24 | MIT | runtime |
+| vue | 3.5.48 | MIT | runtime |
 | vue-router | 4.6.3 | MIT | runtime |
 | naive-ui | 2.43.2 | MIT | runtime |
+| echarts | 6.1.0 | Apache-2.0 | runtime |
+| @xyflow/vue | 2.1.0 | MIT | runtime |
 | @vitejs/plugin-vue | 6.0.1 | MIT | dev |
 | @apidevtools/swagger-parser | 12.1.0 | MIT | dev |
 | ajv | 8.17.1 | MIT | dev |

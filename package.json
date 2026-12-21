@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=24 <25" },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
     "dev:demo": "vite --mode demo --port 5173 --strictPort",
@@ -13,8 +15,10 @@
     "licenses": "node scripts/licenses.mjs"
   },
   "dependencies": {
+    "@xyflow/vue": "2.1.0",
+    "echarts": "6.1.0",
     "naive-ui": "2.43.2",
-    "vue": "3.5.24",
+    "vue": "3.5.48",
     "vue-router": "4.6.3"
   },
   "devDependencies": {

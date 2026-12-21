@@ -13,7 +13,7 @@ for (const [scope, direct] of [
     for (const [name, version] of Object.entries(direct)) {
         const dependency = lock.packages['node_modules/' + name];
         const installed = await read('node_modules/' + name + '/package.json');
-        const expected = scope === 'dev' && name === 'typescript' ? 'Apache-2.0' : 'MIT';
+        const expected = name === 'typescript' || name === 'echarts' ? 'Apache-2.0' : 'MIT';
         assert.equal(dependency.version, version, name);
         assert.equal(installed.version, version, name);
         assert.equal(dependency.license, expected, name);
