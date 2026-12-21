@@ -1,0 +1,17 @@
+name: geocontext-frontend
+services:
+  frontend:
+    build:
+      context: .
+      target: production
+    ports:
+      - "127.0.0.1:18770:8080"
+  demo:
+    profiles: [demo]
+    build:
+      context: .
+      target: demo
+    ports:
+      - "127.0.0.1:18771:5173"
+    volumes:
+      - ./demo:/app/demo:ro

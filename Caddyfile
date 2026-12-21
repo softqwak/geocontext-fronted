@@ -1,0 +1,32 @@
+{
+    admin off
+    auto_https off
+}
+
+:8080 {
+    root * /srv
+    encode gzip zstd
+    header {
+        Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+    }
+    @api path /api /api/*
+    handle @api {
+        header Content-Type application/problem+json
+        header Cache-Control no-store
+        respond "{\"code\":\"unavailable\",\"status\":503,\"title\":\"API unavailable\"}" 503
+    }
+    @demo path /__demo /__demo/* /demo /demo/*
+    handle @demo {
+        respond 404
+    }
+    handle /assets/* {
+        file_server
+    }
+    handle {
+        header Cache-Control no-cache
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { ApiError, createHttpApi } from '../src/api.ts';
+import { createDemoApi } from '../src/demo-api.ts';
+
+test('Demo uses only fixture URLs, never sends credentials, and clears its session', async () => {
+    const storage = new Map();
+    const urls = [];
+    let time = Date.now();
+    const demo = createDemoApi({
+        getItem: key => storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value),
+        removeItem: key => storage.delete(key),
+    }, async (url, options) => {
+        urls.push(url);
+        assert.equal(options.credentials, 'omit');
+        assert.equal(options.redirect, 'error');
+        const file = url === '/__demo/form.json' ? 'form.json' : 'report.json';
+        return new Response(await readFile(new URL('../demo/' + file, import.meta.url)));
+    }, () => time);
+
+    await assert.rejects(() => demo.form(), { status: 401 });
+    assert.equal((await demo.signIn()).agent.id, 'demo-agent');
+    await demo.form();
+    await demo.report('demo-run');
+    assert.deepEqual(urls, ['/__demo/form.json', '/__demo/report.json']);
+    time += 60 * 60 * 1000;
+    assert.equal(await demo.session(), null);
+    await demo.signIn();
+    await demo.signOut();
+    assert.equal(await demo.session(), null);
+    assert.equal(storage.size, 0);
+});
+
+test('Real API failure cannot trigger demo', async () => {
+    const calls = [];
+    const real = createHttpApi(async (url, options) => {
+        calls.push(url);
+        assert.equal(options.credentials, 'same-origin');
+        assert.equal(options.redirect, 'error');
+        return Response.json({ code: 'unavailable', correlationId: 'test-42' }, { status: 503 });
+    });
+    await assert.rejects(() => real.session(), error =>
+        error instanceof ApiError && error.status === 503 && error.correlationId === 'test-42');
+    await assert.rejects(() => real.signOut(), { status: 503 });
+    assert.deepEqual(calls, ['/api/v1/session', '/api/v1/session']);
+});

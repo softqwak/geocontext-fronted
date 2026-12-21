@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "schemaId": "research",
+  "schemaVersion": 1,
+  "title": "Постановка задачи",
+  "fields": [
+    { "id": "name", "kind": "text", "label": "Название", "required": true },
+    { "id": "question", "kind": "textarea", "label": "Вопрос", "help": "Например, попадает ли учебный участок в границы парка?" },
+    {
+      "id": "topic",
+      "kind": "select",
+      "label": "Тема",
+      "options": [
+        { "value": "territory", "label": "Территория" },
+        { "value": "documents", "label": "Документы" }
+      ]
+    }
+  ]
+}

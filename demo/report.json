@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "schemaId": "research-report",
+  "schemaVersion": 1,
+  "title": "Учебный отчёт",
+  "runId": "demo-run",
+  "sources": [{ "id": "demo-material", "version": 2 }],
+  "blocks": [
+    { "id": "conclusion", "kind": "text", "title": "Вывод", "text": "Для учебного участка нужны уточнённые границы парка." },
+    { "id": "checks", "kind": "table", "title": "Проверки", "columns": ["Материал", "Редакция"], "rows": [["Учебная справка", "2"]] },
+    { "id": "proof", "kind": "evidence", "title": "Основание", "text": "В учебной справке приведено описание парка.", "sources": [{ "id": "demo-material", "version": 2 }] },
+    { "id": "future", "kind": "extension-example", "title": "Дополнительный раздел" }
+  ]
+}
