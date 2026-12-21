@@ -48,13 +48,26 @@ export class ApiError extends Error {
     readonly status: number;
     readonly code: string;
     readonly correlationId?: string;
+    readonly fieldErrors?: Record<string, string[]>;
 
-    constructor(status: number, code: string, correlationId?: string) {
+    constructor(status: number, code: string, correlationId?: string, fieldErrors?: Record<string, string[]>) {
         super(code);
         this.status = status;
         this.code = code;
         this.correlationId = correlationId;
+        this.fieldErrors = fieldErrors;
     }
+}
+
+function problemFieldErrors(value: unknown): Record<string, string[]> | undefined {
+    if (!isRecord(value) || !isRecord(value.fieldErrors)) return undefined;
+    const result: Record<string, string[]> = {};
+    for (const [name, messages] of Object.entries(value.fieldErrors)) {
+        if (Array.isArray(messages) && messages.every(item => typeof item === 'string')) {
+            result[name] = messages;
+        }
+    }
+    return Object.keys(result).length ? result : undefined;
 }
 
 export function isRouteUnavailable(error: unknown): boolean {
@@ -71,6 +84,7 @@ export async function readJson<T>(response: Response, accepts: (value: unknown) 
             response.status,
             isRecord(problem) && typeof problem.code === 'string' ? problem.code : 'http_error',
             isRecord(problem) && typeof problem.correlationId === 'string' ? problem.correlationId : undefined,
+            problemFieldErrors(problem),
         );
     }
 
