@@ -20,6 +20,7 @@ import SettingsDialog from './SettingsDialog.vue';
 import { useLayout } from './layout.ts';
 import { useTabs, type Tab } from './tabs.ts';
 import { invoke, shortcutLabel, type Command } from './commands.ts';
+import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
 
 const props = defineProps<{ api: GeoContextApi; agent: string; demo: boolean; busy: boolean; error: string }>();
 const emit = defineEmits<{ expired: []; logout: [] }>();
@@ -153,48 +154,65 @@ async function action(s: Research, cmd: string) {
     drawer.value = '';
     const id = s.key.id;
     if (cmd === 'Карта') return router.push('/map/' + id);
-    if (cmd === 'Отчёт') return router.push('/result/' + id + '/' + s.latestSuccessfulRunId);
-    if (cmd === 'Открыть' || cmd === 'Материалы') {
+    if (cmd === 'Отчёт') return s.latestSuccessfulRunId && router.push('/result/' + id + '/' + s.latestSuccessfulRunId);
+    if (cmd === 'Открыть' || cmd === 'Материалы' || cmd === 'Материалы исследования') {
         await router.push('/research/' + id);
         await nextTick();
-        if (cmd === 'Материалы') editor.value?.section('materials');
-    } else {
-        if (cmd === 'Свойства') { await router.push('/'); inspect(); }
-        else home.value?.choose(s, cmd);
-    }
+        if (cmd === 'Материалы' || cmd === 'Материалы исследования') editor.value?.section('materials');
+    } else if (cmd === 'Свойства') {
+        await router.push('/');
+        inspect();
+    } else home.value?.choose(s, cmd);
 }
 function openResult(id: string, run: string) {
     void router.push({ name: 'result', params: { id, run } });
 }
+const researchMenuIds: ResearchActionId[] = ['open', 'map', 'runs', 'report', 'rename', 'duplicate',
+    'favorite', 'archive', 'export', 'delete'];
 const commands = computed<Command[]>(() => {
     const e = editor.value;
     const t = current.value;
     const s = item.value;
+    const research = resolveResearchActions(researchMenuIds, {
+        hasStudy: !!s,
+        favorite: s?.favorite,
+        archived: s?.archived,
+        successfulRun: s ? !!s.latestSuccessfulRunId : undefined,
+        editable: s ? editable(s.key.id) : undefined,
+    }).map(a => ({
+        group: a.group,
+        label: a.label,
+        disabled: a.disabled,
+        reason: a.reason,
+        danger: a.danger,
+        execute: () => s && action(s, a.command),
+    }));
     return [
         { group: 'Файл', label: 'Новое исследование', icon: 'plus', tool: 'Новое исследование', shortcut: 'Ctrl+Alt+N', execute: () => router.push('/research/new') },
         { group: 'Файл', label: 'Все исследования', icon: 'list', shortcut: 'Alt+Digit1', execute: () => filter('Все') },
-        { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty, execute: () => e?.flush() },
-        { group: 'Файл', label: 'Выйти', disabled: props.busy, execute: () => emit('logout') },
-        ...['Переименовать','Дублировать','Удалить'].map(label => ({ group: 'Правка', label,
-            disabled: !s || t.kind !== 'home', execute: () => s && home.value?.choose(s, label) })),
+        { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty,
+            reason: !e?.dirty ? 'Нет несохранённых изменений' : undefined, execute: () => e?.flush() },
+        { group: 'Файл', label: 'Выйти', disabled: props.busy, reason: props.busy ? 'Дождитесь завершения действия' : undefined, execute: () => emit('logout') },
+        ...research,
         { group: 'Вид', label: 'Проводник', shortcut: 'Ctrl+B', execute: () => toggle('left') },
         { group: 'Вид', label: 'Свойства', shortcut: 'Alt+Enter', execute: () => toggle('right') },
         { group: 'Вид', label: 'Диагностика', shortcut: 'Ctrl+J', execute: () => toggle('bottom') },
         { group: 'Вид', label: 'Настройки', shortcut: 'Ctrl+Comma', execute: () => settingsOpen.value = true },
         ...['Компактно','Комфортно','Увеличено'].map((label,i) => ({ group: 'Вид', label, submenu: 'Плотность', execute: () => layout.value.density = i as 0 | 1 | 2 })),
         { group: 'Исследование', label: 'Запустить исследование', icon: 'play', tool: 'Запуск', shortcut: 'Ctrl+Enter',
-            disabled: !e?.runs || e.runs.unavailable, execute: () => { e?.section('launch'); e?.runs?.start(); } },
-        { group: 'Исследование', label: 'История запусков', disabled: !s, execute: () => s && action(s, 'История запусков') },
-        { group: 'Данные', label: 'Материалы', icon: 'paperclip', tool: 'Материал', disabled: !e?.schema || e.locked, execute: () => e?.section('materials') },
+            disabled: !e?.runs || e.runs.unavailable,
+            reason: !e?.schema ? 'Откройте исследование' : e?.runs?.unavailable ? 'Запуск сейчас недоступен' : undefined,
+            execute: () => { e?.section('launch'); e?.runs?.start(); } },
         { group: 'Данные', label: 'Библиотека', icon: 'library', tool: 'Библиотека', shortcut: 'Ctrl+Alt+L', execute: () => router.push('/library') },
-        { group: 'Карта', label: 'Карта', icon: 'map', tool: 'Карта', disabled: !s, execute: () => s && action(s, 'Карта') },
         { group: 'Инструменты', label: 'Обновить список', icon: 'refresh-cw', execute: () => { void changedCatalog(); void library.value?.refresh(); } },
         { group: 'Инструменты', label: 'Поиск команды', icon: 'search', tool: 'Команды', shortcut: 'Ctrl+K', execute: () => bar.value?.open() },
         { group: 'Окно', label: 'Следующая вкладка', shortcut: 'Alt+BracketRight', execute: () => cycle(1) },
         { group: 'Окно', label: 'Предыдущая вкладка', shortcut: 'Alt+BracketLeft', execute: () => cycle(-1) },
         { group: 'Окно', label: 'Закрепить / открепить', disabled: !t.uid, execute: () => t.pinned = !t.pinned },
-        { group: 'Окно', label: 'Закрыть вкладку', shortcut: 'Alt+W', disabled: t.pinned, execute: () => close(t) },
-        { group: 'Окно', label: 'Разделить редактор', icon: 'columns-2', disabled: narrow.value || tabs.value.length < 2, execute: split },
+        { group: 'Окно', label: 'Закрыть вкладку', shortcut: 'Alt+W', disabled: t.pinned,
+            reason: t.pinned ? 'Вкладка закреплена' : undefined, execute: () => close(t) },
+        { group: 'Окно', label: 'Разделить редактор', icon: 'columns-2', disabled: narrow.value || tabs.value.length < 2,
+            reason: narrow.value ? 'Недоступно на узком экране' : tabs.value.length < 2 ? 'Нужны две вкладки' : undefined, execute: split },
         { group: 'Окно', label: 'Развернуть редактор', icon: maximized.value ? 'minimize-2' : 'maximize-2', shortcut: 'Ctrl+Shift+F', execute: () => maximized.value = !maximized.value },
         { group: 'Окно', label: 'Восстановить расположение', execute: () => { reset(); beside.value = undefined; } },
         ...props.demo ? [{ group: 'Справка', label: 'Пример отчёта', execute: () => router.push('/reports/demo-run') }] : [],
@@ -218,13 +236,14 @@ onUnmounted(() => window.removeEventListener('resize', resize));
     <div class="desktop" :class="'density-' + layout.density">
         <CommandBar ref="bar" :commands="commands" :demo="demo" :agent="agent" :narrow="narrow"
             :show-quick="settings.showQuick" :labels="settings.toolbarLabels"
-            :left-open="narrow ? drawer === 'left' : layout.left" :bottom-open="layout.bottom"
+            :left-open="narrow ? drawer === 'left' : layout.left"
+            :right-open="narrow ? drawer === 'right' : layout.right" :bottom-open="layout.bottom"
             @toggle="toggle" @settings="settingsOpen = true" />
         <div class="body">
             <div v-if="drawer" class="shade" @click="drawer = ''"></div>
             <Panel v-show="!maximized && (narrow ? drawer === 'left' : layout.left)" title="Проводник" side="left"
                 :style="{ width: layout.width + 'px' }" @close="toggle('left')">
-                <Explorer :api="api" @inspect="inspect" @search="findMaterial" @error="record('Материал недоступен',true)" :studies="studies" :materials="materials" :selected="item?.key.id"
+                <Explorer :api="api" @inspect="inspect" @search="findMaterial" @error="record('Материал недоступен',true)" :studies="studies" :materials="materials" :selected="item?.key.id" :editable="editable"
                     @action="action" @source="openSource" @filter="filter" />
             </Panel>
             <Grip v-if="!maximized && !narrow && layout.left" label="Проводник" :size="layout.width"
@@ -317,14 +336,6 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                 {{ failed ? 'Ошибка связи' : demo ? 'Локально' : 'Сеанс активен' }}
             </button>
             <span>{{ editor?.status || item?.title || title(current) }}</span>
-            <button class="end" :title="layout.bottom ? 'Скрыть диагностику' : 'Показать диагностику'" @click="toggle('bottom')">
-                <Icon name="activity" :size="14" />
-                {{ runs[0] ? states[runs[0].state] : 'Запуски' }} ({{ runs.length }})
-            </button>
-            <button :title="layout.right ? 'Скрыть свойства' : 'Показать свойства'" @click="toggle('right')">
-                <Icon name="info" :size="14" />
-                Свойства
-            </button>
         </footer>
         <n-modal v-model:show="help" preset="card" title="Горячие клавиши" style="width:min(460px,96vw)">
             <div v-for="c in commands.filter(c => c.shortcut)" :key="c.label" class="panel-heading">

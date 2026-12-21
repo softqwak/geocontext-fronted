@@ -4,7 +4,7 @@ import type { GeoContextApi } from '../../api/api.ts';
 import { type Material, type VersionRef } from '../../api/contract.ts';
 import Actions from '../../shared/Actions.vue';
 
-const props = defineProps<{ api: GeoContextApi; source: VersionRef; label: string; attached?: boolean }>();
+const props = defineProps<{ api: GeoContextApi; source: VersionRef; label: string; attached?: boolean; level?: 1 | 2 | 3 }>();
 const emit = defineEmits<{ open: [key: VersionRef]; inspect: [key: VersionRef]; exclude: []; search: [key: VersionRef];
     version: [key: VersionRef]; error: [] }>();
 const options = ['Открыть в новой вкладке', 'Свойства и связи', 'Выбрать версию', 'Найти в библиотеке', 'Скачать оригинал'];
@@ -36,7 +36,7 @@ async function choose(cmd: string) {
 </script>
 
 <template>
-    <div class="file-line" @contextmenu.prevent.stop="menu?.open($event)">
+    <div class="file-line" :class="level ? 'tree-depth-' + level : undefined" @contextmenu.prevent.stop="menu?.open($event)">
         <button class="node" :title="label" @click="emit('open', source)">{{ label }}</button>
         <Actions ref="menu" :label="label" :items="attached ? [...options, 'Исключить'] : options" @select="choose" />
     </div>
