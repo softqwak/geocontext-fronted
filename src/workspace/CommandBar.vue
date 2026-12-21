@@ -15,7 +15,18 @@ const props = defineProps<{
     rightOpen: boolean;
     bottomOpen: boolean;
 }>();
-const emit = defineEmits<{ toggle: [panel: 'left' | 'right' | 'bottom']; settings: [] }>();
+const emit = defineEmits<{
+    toggle: [panel: 'left' | 'right' | 'bottom'];
+    account: [];
+    settings: [];
+    logout: [];
+}>();
+const agentOptions = [
+    { key: 'account', label: 'Личный кабинет' },
+    { key: 'settings', label: 'Настройки' },
+    { type: 'divider', key: 'agent-divider' },
+    { key: 'logout', label: 'Выйти' },
+];
 const menu = ref(false);
 const palette = ref(false);
 const panels = ref(false);
@@ -36,6 +47,11 @@ function options(group: string) {
 function choose(label: string) {
     palette.value = menu.value = false;
     invoke(props.commands.find(c => c.label === label));
+}
+function chooseAgent(key: string) {
+    if (key === 'account') emit('account');
+    else if (key === 'settings') emit('settings');
+    else if (key === 'logout') choose('Выйти');
 }
 function keys(e: KeyboardEvent) {
     if (!document.querySelector('.n-modal, .n-drawer') && !e.defaultPrevented) shortcut(props.commands, e);
@@ -66,11 +82,14 @@ onUnmounted(() => window.removeEventListener('keydown', keys));
             </n-dropdown>
         </template>
         <small v-if="demo" class="demo">Демо</small>
-        <span class="account">{{ agent }}</span>
-        <button class="icon-btn" title="Настройки" aria-label="Настройки" @click="emit('settings')">
-            <Icon name="settings" />
-        </button>
-        <button title="Завершить сеанс" @click="choose('Выйти')">Выйти</button>
+        <n-dropdown trigger="click" :options="agentOptions" @select="chooseAgent">
+            <button type="button" class="agent-menu" title="Меню агента"
+                :aria-label="'Меню агента: ' + agent" aria-haspopup="menu">
+                <Icon name="user" :size="15" />
+                <span class="agent-name">{{ agent }}</span>
+                <Icon name="chevron-down" :size="13" />
+            </button>
+        </n-dropdown>
     </header>
     <nav class="quick" aria-label="Панель инструментов">
         <n-popover v-model:show="panels" trigger="click" placement="bottom-start">

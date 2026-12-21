@@ -15,6 +15,7 @@ const router = createRouter({
         { path: '/document/:id/:version', name: 'document', component: App },
         { path: '/result/:id/:run', name: 'result', component: App },
         { path: '/library', name: 'library', component: App, meta: { title: 'Библиотека' } },
+        { path: '/account', name: 'account', component: App, meta: { title: 'Личный кабинет' } },
         { path: '/reports/demo-run', name: 'report', component: App, meta: { title: 'Пример отчёта' } },
         { path: '/:rest(.*)*', name: 'missing', component: App, meta: { title: 'Страница не найдена' } },
     ],

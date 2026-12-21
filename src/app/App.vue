@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NConfigProvider, darkTheme, ruRU } from 'naive-ui';
 import { ApiError } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
-import type { Session } from '../api/contract.ts';
+import { sessionCapabilities, type Session } from '../api/contract.ts';
 import { useAppearance } from '../shared/settings.ts';
 const Workspace = defineAsyncComponent(() => import('../workspace/Workspace.vue'));
 
@@ -93,7 +93,8 @@ onMounted(checkSession);
     <n-config-provider :theme="resolvedTheme === 'dark' ? darkTheme : null" :theme-overrides="theme" :locale="ruRU">
         <a class="skip" href="#content">Перейти к содержимому</a>
         <Workspace v-if="session" ref="workspace" :api="api" :demo="demo" :agent="session.agent.name"
-            :busy="busy" :error="actionError" @expired="setSession(null)" @logout="signOut" />
+            :capabilities="sessionCapabilities(session)" :busy="busy" :error="actionError"
+            @expired="setSession(null)" @logout="signOut" />
         <main v-else id="content" class="guest">
             <h2>Геоконтекст</h2>
         <n-alert v-if="actionError" type="error">{{ actionError }}</n-alert>
