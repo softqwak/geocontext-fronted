@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, shallowReactive, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, shallowReactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NModal } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../api/api.ts';
-import { states, dateLabel, type Research, type Material, type VersionRef, type RunSummary } from '../api/contract.ts';
+import { states, dateLabel, type Capabilities, type Research, type Material, type VersionRef, type RunSummary } from '../api/contract.ts';
 import Home from '../modules/research/Home.vue';
 import Editor from '../modules/research/Editor.vue';
 import Library from '../modules/library/Library.vue';
@@ -18,6 +18,7 @@ import Reader from './Reader.vue';
 import CommandBar from './CommandBar.vue';
 import SettingsDialog from './SettingsDialog.vue';
 import { useLayout } from './layout.ts';
+const Account = defineAsyncComponent(() => import('../modules/account/Account.vue'));
 import {
     activatePane as activatePaneState, activateTab, allTabs, closePane as closePaneState, closeTab as closeTabState,
     createInitialState, currentTab, cycleTab, mergePanes, moveActiveToOtherPane, moveTab as moveTabState,
@@ -27,7 +28,9 @@ import {
 import { invoke, shortcutLabel, type Command } from './commands.ts';
 import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
 
-const props = defineProps<{ api: GeoContextApi; agent: string; demo: boolean; busy: boolean; error: string }>();
+const props = defineProps<{
+    api: GeoContextApi; agent: string; capabilities: Capabilities; demo: boolean; busy: boolean; error: string;
+}>();
 const emit = defineEmits<{ expired: []; logout: [] }>();
 const router = useRouter();
 const route = useRoute();
@@ -276,7 +279,10 @@ const item = computed(() => {
 const source = computed(() => selectedDoc.value ?? (current.value?.kind === 'document'
     ? { id: current.value.id, version: current.value.version } : undefined));
 const runs = computed(() => editor.value?.runs?.history ?? history.value);
-const names: Record<string, string> = { home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование' };
+const names: Record<string, string> = {
+    home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование',
+    account: 'Личный кабинет',
+};
 function title(t: Tab) {
     if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ', ред. ' + t.version;
     const prefix = t.kind === 'result' ? 'Отчёт: ' : t.kind === 'map' ? 'Карта: ' : '';
@@ -367,6 +373,11 @@ async function findMaterial(key: VersionRef) {
     await nextTick();
     if (library.value) library.value.focusMaterial(key);
 }
+async function openAccountResearch(id: string, runId: string | null) {
+    await router.push('/research/' + id);
+    await nextTick();
+    if (runId) editor.value?.section('history');
+}
 function inspect(k?: VersionRef) {
     selectedDoc.value = k;
     maximized.value = false;
@@ -419,6 +430,7 @@ const commands = computed<Command[]>(() => {
     return [
         { group: 'Файл', label: 'Новое исследование', icon: 'plus', tool: 'Новое исследование', shortcut: 'Ctrl+Alt+N', execute: () => router.push('/research/new') },
         { group: 'Файл', label: 'Все исследования', icon: 'list', shortcut: 'Alt+Digit1', execute: () => filter('Все') },
+        { group: 'Файл', label: 'Личный кабинет', icon: 'user', execute: () => router.push('/account') },
         { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty,
             reason: !e?.dirty ? 'Нет несохранённых изменений' : undefined, execute: () => e?.flush() },
         { group: 'Файл', label: 'Выйти', disabled: props.busy, reason: props.busy ? 'Дождитесь завершения действия' : undefined, execute: () => emit('logout') },
@@ -473,7 +485,8 @@ onUnmounted(() => window.removeEventListener('resize', resize));
             :show-quick="settings.showQuick" :labels="settings.toolbarLabels"
             :left-open="narrow ? drawer === 'left' : layout.left"
             :right-open="narrow ? drawer === 'right' : layout.right" :bottom-open="layout.bottom"
-            @toggle="toggle" @settings="settingsOpen = true" />
+            @toggle="toggle" @account="router.push('/account')" @settings="settingsOpen = true"
+            @logout="emit('logout')" />
         <div class="body">
             <div v-if="drawer" class="shade" @click="drawer = ''"></div>
             <Panel v-show="!maximized && (narrow ? drawer === 'left' : layout.left)" title="Проводник" side="left"
@@ -563,6 +576,9 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             @event="(text, error) => activity(t,text,error)" />
                         <Library v-else-if="t.kind === 'library'" :ref="el => library = el as InstanceType<typeof Library>"
                             :api="api" :demo="demo" @expired="emit('expired')" @refresh="reload" @document="openSource" />
+                        <Account v-else-if="t.kind === 'account'" :api="api" :capabilities="capabilities"
+                            :demo="demo" :active="isTabVisible(t)" @expired="emit('expired')"
+                            @material="findMaterial" @research="openAccountResearch" />
                         <GeoMap v-else-if="t.kind === 'map' && study(t.id)" :api="api" :refs="study(t.id)!.materials"
                             @select="features.set(t.uid,$event)" />
                         <Reader v-else-if="['document','result'].includes(t.kind) || (demo && t.kind === 'report')" :api="api"
