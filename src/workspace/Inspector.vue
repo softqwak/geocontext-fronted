@@ -10,9 +10,9 @@ const fields = shallowRef<FormDefinition['fields']>([]);
 function display(field: FormDefinition['fields'][number]) {
     const value = props.item?.values[field.id];
     const supported = supportedField(field);
-    if (supported?.kind === 'select') return supported.options.find(o => o.value === value)?.label ?? value ?? '—';
+    if (supported?.kind === 'select') return supported.options.find(o => o.value === value)?.label ?? value ?? 'Не задано';
     if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
-    return value ?? '—';
+    return value === null || value === undefined || value === '' ? 'Не задано' : value;
 }
 const versions = shallowRef<Material[]>([]);
 const names = shallowRef<string[]>([]);
@@ -49,7 +49,9 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                 <summary>Материал</summary>
                 <select :value="source.version" aria-label="Версия документа"
                     @change="emit('source', { id: source.id, version: Number(($event.target as HTMLSelectElement).value) })">
-                    <option v-for="m in versions" :key="m.key.version" :value="m.key.version">{{ m.key.version }} · {{ m.name }}</option>
+                    <option v-for="m in versions" :key="m.key.version" :value="m.key.version">
+                        Версия {{ m.key.version }}: {{ m.name }}
+                    </option>
                 </select>
                 <dl v-for="m in versions.filter(m => m.key.version === source?.version)" :key="m.key.id">
                     <dt>Формат</dt><dd>{{ m.mediaType }}</dd>
@@ -80,10 +82,12 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                 </template></dl>
             </details>
             <details open>
-                <summary>Материалы · {{ item.materials.length }}</summary>
-                <button v-for="(k,i) in item.materials" :key="k.id" @click="emit('source', k)">{{ names[i] ?? k.id }} · {{ k.version }}</button>
+                <summary>Материалы: {{ item.materials.length }}</summary>
+                <button v-for="(k,i) in item.materials" :key="k.id" @click="emit('source', k)">
+                    {{ names[i] ?? k.id }}, ред. {{ k.version }}
+                </button>
             </details>
-            <details><summary>Технические сведения</summary>{{ item.key.id }} · {{ item.form.id }} v{{ item.form.version }}</details>
+            <details><summary>Технические сведения</summary>{{ item.key.id }}, форма {{ item.form.id }} v{{ item.form.version }}</details>
         </template>
         <p v-else>Выберите строку исследования или откройте материал.</p>
     </div>

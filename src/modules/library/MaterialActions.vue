@@ -43,6 +43,6 @@ async function choose(cmd: string) {
     <select v-if="versions.length" aria-label="Выбрать версию" :value="source.version"
         @change="emit('version', { id: source.id, version: Number(($event.target as HTMLSelectElement).value) }); versions = []"
         @keydown.esc="versions = []">
-        <option v-for="m in versions" :key="m.key.version" :value="m.key.version">{{ m.key.version }} · {{ m.name }}</option>
+        <option v-for="m in versions" :key="m.key.version" :value="m.key.version">{{ m.key.version }}: {{ m.name }}</option>
     </select>
 </template>

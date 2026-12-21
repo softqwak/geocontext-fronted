@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import ExportButtons from '../reports/ExportButtons.vue';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { NAlert, NButton, NDropdown, NModal, NPopover } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
-import { content, dateLabel, states, type Research, type RunSummary } from '../../api/contract.ts';
-
+import { content, dateLabel, states, type Material, type Research, type RunSummary } from '../../api/contract.ts';
+import { settings } from '../../shared/settings.ts';
+import Icon from '../../shared/Icon.vue';
 import StudyCells from './StudyCells.vue';
+import StudyCard from './StudyCard.vue';
 import DataGrid from '../../shared/DataGrid.vue';
 
-const props = defineProps<{ api: GeoContextApi; list: Research[]; selected?: string; reload: () => Promise<void>;
+const props = defineProps<{ api: GeoContextApi; list: Research[]; materials?: Material[]; selected?: string; reload: () => Promise<void>;
     editable: (id: string) => boolean }>();
 const emit = defineEmits<{ expired: []; select: [item: Research]; removed: [id: string]; event: [text: string] }>();
-const viewKey = 'geocontext.list.view';
-const view = ref(localStorage.getItem(viewKey) || (matchMedia('(max-width:720px)').matches ? 'Карточки' : 'Таблица'));
+const media = window.matchMedia('(max-width:720px)');
+const narrowViewport = ref(media.matches);
+const onMedia = (event: MediaQueryListEvent) => { narrowViewport.value = event.matches; };
+onMounted(() => media.addEventListener('change', onMedia));
+onUnmounted(() => media.removeEventListener('change', onMedia));
+const view = computed<'table' | 'cards'>(() =>
+    settings.listView === 'auto' ? (narrowViewport.value ? 'cards' : 'table') : settings.listView);
+function toggleView() {
+    settings.listView = view.value === 'table' ? 'cards' : 'table';
+}
 const filter = ref('Все');
 
 const error = ref('');
@@ -24,8 +34,12 @@ const name = ref('');
 const runs = ref<RunSummary[]>([]);
 const query = ref('');
 const status = ref('');
-const sort = ref('Изменено');
-const descending = ref(true);
+const sort = ref(settings.defaultSort);
+const descending = ref(settings.sortDescending);
+watch([sort, descending], ([value, down]) => {
+    settings.defaultSort = value;
+    settings.sortDescending = down;
+});
 const columns = [
     { label: 'Название', width: 180 }, { label: 'Статус', width: 105 },
     { label: 'Мат.', width: 68 }, { label: 'Вер.', width: 68 }, { label: 'Изменено', width: 170 },
@@ -130,33 +144,38 @@ function apply() {
         await props.reload();
     });
 }
-
-watch(view, value => localStorage.setItem(viewKey, value));
 </script>
 
 <template>
     <div class="catalog">
         <div class="actions tools">
-            <h2>Исследования · {{ shown.length }}</h2>
-            <input v-model="query" type="search" aria-label="Поиск исследований" placeholder="Поиск…" />
+            <h2>Исследования: {{ shown.length }}</h2>
+            <input v-model="query" type="search" aria-label="Поиск исследований" placeholder="Поиск" />
             <select v-model="filter" :disabled="busy" aria-label="Отбор исследований">
                 <option>Все</option><option>Избранное</option><option>Архив</option>
             </select>
             <n-popover trigger="click">
-                <template #trigger><button>Фильтр ▾</button></template>
+                <template #trigger>
+                    <button class="tool-btn"><Icon name="filter" :size="14" />Фильтр<Icon name="chevron-down" :size="13" /></button>
+                </template>
                 <select v-model="status" aria-label="Статус"><option value="">Любой статус</option><option>Есть отчёт</option><option>Черновик</option></select>
             </n-popover>
             <n-popover trigger="click">
-                <template #trigger><button>Столбцы ▾</button></template>
+                <template #trigger>
+                    <button class="tool-btn"><Icon name="sliders-horizontal" :size="14" />Столбцы<Icon name="chevron-down" :size="13" /></button>
+                </template>
                 <div class="stack">
                     <label v-for="c in columns.slice(1)" :key="c.label"><input v-model="visible" type="checkbox" :value="c.label" /> {{ c.label }}</label>
                 </div>
             </n-popover>
-            <button v-for="v in ['Таблица','Карточки']" :key="v" :aria-pressed="view === v" @click="view = v">{{ v }}</button>
+            <button class="icon-btn view-toggle" :aria-label="view === 'table' ? 'Показать карточки' : 'Показать таблицу'"
+                :title="view === 'table' ? 'Карточки' : 'Таблица'" :aria-pressed="view === 'cards'" @click="toggleView">
+                <Icon :name="view === 'table' ? 'layout-grid' : 'table-2'" :size="16" />
+            </button>
         </div>
         <n-alert v-if="error && !modal" type="error">{{ error }} <n-button @click="run(reload)">Обновить</n-button></n-alert>
         <p v-if="!shown.length" class="panel">Нет подходящих исследований</p>
-        <DataGrid v-else-if="view === 'Таблица'" v-slot="{ row }" :columns="columns.filter(c => visible.includes(c.label))"
+        <DataGrid v-else-if="view === 'table'" v-slot="{ row }" :columns="columns.filter(c => visible.includes(c.label))"
             :rows="shown" :identify="s => s.key.id" :selected="selected" :sort="sort" :descending="descending"
             @select="emit('select', $event)" @sort="order" @context="context">
             <StudyCells v-model="name" :item="row" :columns="visible" :busy="busy"
@@ -164,12 +183,11 @@ watch(view, value => localStorage.setItem(viewKey, value));
                 @menu="context(row, $event)" @action="choose(row, $event)" @apply="apply" @cancel="action = ''" />
         </DataGrid>
         <div v-else class="cards">
-            <article v-for="row in shown" :key="row.key.id" :class="{ chosen: selected === row.key.id }"
-                @click="emit('select', row)" @contextmenu.prevent="context(row, $event)">
-                <StudyCells v-model="name" :item="row" :columns="visible" :busy="busy"
-                    :renaming="action === 'Переименовать' && target?.key.id === row.key.id"
-                    @menu="context(row, $event)" @action="choose(row, $event)" @apply="apply" @cancel="action = ''" />
-            </article>
+            <StudyCard v-for="row in shown" :key="row.key.id" v-model="name" :item="row" :materials="materials"
+                :busy="busy" :renaming="action === 'Переименовать' && target?.key.id === row.key.id"
+                :class="{ chosen: selected === row.key.id }"
+                @click="emit('select', row)" @contextmenu.prevent="context(row, $event)"
+                @menu="context(row, $event)" @action="choose(row, $event)" @apply="apply" @cancel="action = ''" />
         </div>
         <n-dropdown v-if="menu" trigger="manual" show :x="menu.x" :y="menu.y" :options="options(menu.item)"
             @clickoutside="menu = undefined" @esc="menu = undefined" @select="choose(menu!.item, $event)" />
@@ -180,7 +198,8 @@ watch(view, value => localStorage.setItem(viewKey, value));
                 <template v-if="action === 'История запусков'">
                     <p v-if="!runs.length">Запусков пока нет</p>
                     <div v-for="r in runs" :key="r.id" class="actions">
-                        {{ dateLabel(r.createdAt) }} · {{ states[r.state] }}
+                        <span>{{ dateLabel(r.createdAt) }}</span>
+                        <span>{{ states[r.state] }}</span>
                         <router-link v-if="r.state === 'succeeded'" :to="{ name: 'result', params: { id: target.key.id, run: r.id } }" @click="modal = false">Открыть отчёт</router-link>
                     </div>
                 </template>

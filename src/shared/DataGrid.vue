@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import Grip from './Grip.vue';
+import Icon from './Icon.vue';
 
 const props = defineProps<{ rows: T[]; columns: { label: string; width: number }[];
     identify: (item: T) => string; selected?: string; sort: string; descending: boolean }>();
@@ -31,9 +32,12 @@ onUnmounted(() => observer.disconnect());
     <div ref="viewport" class="rows" @scroll="top = viewport!.scrollTop">
         <div :style="{ minWidth: Math.max(0, columns.reduce((n,c) => n + width(c), 76)) + 'px', width: '100%' }">
             <header class="study" :style="{ gridTemplateColumns }">
-                <span>☆</span>
+                <span class="grid-head-icon"><Icon name="star" :size="14" /></span>
                 <div v-for="col in columns" :key="col.label">
-                    <button @click="emit('sort', col.label)">{{ col.label }} {{ sort === col.label ? descending ? '↓' : '↑' : '' }}</button>
+                    <button :aria-label="'Сортировка: ' + col.label" @click="emit('sort', col.label)">
+                        <span>{{ col.label }}</span>
+                        <Icon v-if="sort === col.label" :name="descending ? 'chevron-down' : 'chevron-up'" :size="14" />
+                    </button>
                     <Grip :label="col.label" :size="width(col)" @resize="widths.set(col.label, Math.min(800, Math.max(68, $event)))" />
                 </div>
             </header>

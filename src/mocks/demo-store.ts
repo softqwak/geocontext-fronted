@@ -249,7 +249,7 @@ export function demoStore(storage: Storage, requireSession: () => Promise<void>,
         update: (id: string, body: Content, etag: string) => transaction(db => snapshot(save(db, body, check(db, id, etag))), true),
         duplicate: (source: VersionRef, key: string) => transaction(db => snapshot(once(db, 'duplicate', key, source, () => {
             const original = find(db, source.id, source.version);
-            const title = original.title + ' · копия';
+            const title = original.title + ' (копия)';
             return save(db, { ...original, title, values: { ...original.values, name: title }, favorite: false, archived: false });
         })), true),
         remove: (id: string, etag: string) => transaction(db => {

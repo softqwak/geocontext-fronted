@@ -4,6 +4,7 @@ import MaterialActions from './MaterialActions.vue';
 import { NButton, NAlert } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
 import { dateLabel, indexLabels, type Material, type Mode, type VersionRef } from '../../api/contract.ts';
+import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{ api: GeoContextApi; selected?: VersionRef[]; demo: boolean }>();
 const emit = defineEmits<{ change: [values: VersionRef[]]; expired: []; document: [key: VersionRef]; inspect: [key: VersionRef]; search: [key: VersionRef]; refresh: [] }>();
@@ -95,7 +96,7 @@ async function upload() {
         query.value = '';
         choice.value[material.key.id] = material.key.version;
         if (!previous && props.selected) attach(material.key);
-        notice.value = material.name + ' · редакция ' + material.key.version + ' в библиотеке';
+        notice.value = material.name + ', редакция ' + material.key.version + ' в библиотеке';
         await refresh();
     } catch (e) {
         if (e instanceof ApiError && [409,413,422].includes(e.status)) {
@@ -117,11 +118,11 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
 
 <template>
     <section class="panel stack">
-        <h2 v-if="selected">Материалы исследования · {{ selected.length }}</h2>
+        <h2 v-if="selected">Материалы исследования: {{ selected.length }}</h2>
         <div v-for="item in selected" :key="item.id" class="selected stack">
             <div class="panel-heading">
                 <MaterialActions :api="api" :source="item" attached
-                    :label="(versions.get(item.id)?.find(m => m.key.version === item.version)?.name ?? item.id) + ' · ред. ' + item.version"
+                    :label="(versions.get(item.id)?.find(m => m.key.version === item.version)?.name ?? item.id) + ', ред. ' + item.version"
                     @open="emit('document',$event)" @inspect="emit('inspect',$event)" @search="emit('search',$event)"
                     @version="attach" @exclude="emit('change', selected!.filter(k => k.id !== item.id))" @error="fail(null)" />
                 <n-button size="small" @click="emit('change', selected!.filter(k => k.id !== item.id))">Исключить</n-button>
@@ -136,15 +137,19 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
         <div class="panel-heading">
             <h2>Личная библиотека</h2>
             <div class="actions">
-                <label class="action action--primary upload">Загрузить файл
+                <label class="action action--primary upload">
+                    <Icon name="upload" :size="14" />Загрузить файл
                     <input type="file" :disabled="uploading" @change="pick($event)" />
                 </label>
-                <n-button @click="refresh" :loading="loading">Обновить</n-button>
+                <n-button @click="refresh" :loading="loading">
+                    <template #icon><Icon name="refresh-cw" /></template>
+                    Обновить
+                </n-button>
             </div>
         </div>
         <small v-if="demo">Только учебные TXT, MD и GeoJSON до 200 КБ. Файлы останутся в этом браузере после выхода.</small>
         <div class="actions">
-            <button v-if="focused" @click="focused = ''">Все материалы ×</button>
+            <button v-if="focused" @click="focused = ''">Все материалы <Icon name="x" :size="13" /></button>
             <input v-model="query" @input="focused = ''" type="search" aria-label="Поиск материалов" placeholder="Поиск по библиотеке" />
             <select v-model="kind" aria-label="Тип материала"><option value="">Все типы</option><option value="document">Документы</option><option value="geojson">GeoJSON</option></select>
             <select v-model="mode" aria-label="Способ поиска">
@@ -160,15 +165,21 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
         <p v-if="!loading && !(excerpts?.size ?? latest.length)">Материалов не найдено</p>
         <article v-for="m in latest.filter(x => (!focused || focused === x.key.id) && (!kind || x.kind === kind) && (!excerpts || excerpts.has(x.key.id)))" :key="m.key.id" class="material stack">
             <div>
-                <button class="study-title" @click="emit('document', { id: m.key.id, version: choice[m.key.id] ?? m.key.version })">{{ m.name }}</button>
-                <small class="meta">{{ m.kind === 'geojson' ? 'GeoJSON' : 'Документ' }} · {{ indexLabels[m.indexStatus] }} · {{ dateLabel(m.createdAt) }}</small>
+                <button class="study-title" @click="emit('document', { id: m.key.id, version: choice[m.key.id] ?? m.key.version })">
+                    <Icon :name="m.kind === 'geojson' ? 'map' : 'file-text'" :size="14" />{{ m.name }}
+                </button>
+                <small class="meta material-meta">
+                    <span>{{ m.kind === 'geojson' ? 'GeoJSON' : 'Документ' }}</span>
+                    <span :class="'index-' + m.indexStatus">{{ indexLabels[m.indexStatus] }}</span>
+                    <span>{{ dateLabel(m.createdAt) }}</span>
+                </small>
                 <p v-if="excerpts">{{ excerpts.get(m.key.id) }}</p>
             </div>
             <div class="actions">
                 <select :aria-label="'Редакция ' + m.name" :value="choice[m.key.id] ?? m.key.version"
                     @change="choice[m.key.id] = Number(($event.target as HTMLSelectElement).value)">
                     <option v-for="v in versions.get(m.key.id)" :key="v.key.version" :value="v.key.version">
-                        Ред. {{ v.key.version }} · {{ v.name }}
+                        Ред. {{ v.key.version }}: {{ v.name }}
                     </option>
                 </select>
                 <n-button v-if="selected" type="primary" secondary

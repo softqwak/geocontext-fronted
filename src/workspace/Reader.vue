@@ -32,6 +32,6 @@ onMounted(load);
             <pre>{{ text }}</pre>
         </template>
         <button v-else-if="failed" @click="load">Повторить</button>
-        <p v-else>Загрузка…</p>
+        <p v-else>Загрузка</p>
     </section>
 </template>

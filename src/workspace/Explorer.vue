@@ -20,9 +20,13 @@ const commands = ['Открыть', 'Свойства', 'Материалы', '�
 
 <template>
     <div class="tree">
-        <input v-model="query" type="search" placeholder="Фильтр…" aria-label="Фильтр проводника" />
+        <input v-model="query" type="search" placeholder="Фильтр" aria-label="Фильтр проводника" />
         <details v-for="group in groups" :key="group.label" :open="!!query || group.label === 'Исследования'">
-            <summary><button @click="emit('filter', group.label)">{{ group.label }} · {{ group.rows.length }}</button></summary>
+            <summary>
+                <button @click="emit('filter', group.label)">
+                    {{ group.label }}<span class="count">{{ group.rows.length }}</span>
+                </button>
+            </summary>
             <details v-for="s in group.rows" :key="s.key.id" :open="s.key.id === selected || !!query">
                 <summary :class="{ chosen: s.key.id === selected }"
                     @contextmenu.prevent="menus.get(group.label + s.key.id)?.open($event)">
@@ -32,8 +36,13 @@ const commands = ['Открыть', 'Свойства', 'Материалы', '�
                 </summary>
                 <button @click="emit('action', s, 'Открыть')">Задача</button>
                 <details :open="!!query">
-                    <summary><button @click="emit('action', s, 'Материалы')">Материалы · {{ s.materials.length }}</button></summary>
-                    <MaterialActions v-for="k in s.materials" :key="k.id" :api="api" :source="k" :label="name(k) + ' · ' + k.version"
+                    <summary>
+                        <button @click="emit('action', s, 'Материалы')">
+                            Материалы<span class="count">{{ s.materials.length }}</span>
+                        </button>
+                    </summary>
+                    <MaterialActions v-for="k in s.materials" :key="k.id" :api="api" :source="k"
+                        :label="name(k) + ', ред. ' + k.version"
                         @open="emit('source',$event)" @version="emit('source',$event)" @inspect="emit('inspect',$event)"
                         @search="emit('search',$event)" @error="emit('error')" />
                 </details>
@@ -43,7 +52,9 @@ const commands = ['Открыть', 'Свойства', 'Материалы', '�
             </details>
         </details>
         <details :open="!!query">
-            <summary><router-link to="/library">Библиотека · {{ materials.length }}</router-link></summary>
+            <summary>
+                <router-link to="/library">Библиотека<span class="count">{{ materials.length }}</span></router-link>
+            </summary>
             <MaterialActions v-for="m in materials.filter(m => match(m.name))" :key="m.key.id" :api="api" :source="m.key" :label="m.name"
                 @open="emit('source',$event)" @version="emit('source',$event)" @inspect="emit('inspect',$event)"
                 @search="emit('search',$event)" @error="emit('error')" />

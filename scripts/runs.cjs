@@ -18,6 +18,7 @@ async function scenario(browser, width) {
     });
     const text = s => page.getByText(s, { exact: true }).filter({visible:true}).first();
     const click = s => text(s).click();
+    const newStudy = () => page.locator('.quick [aria-label="Новое исследование"]').click();
     const run = () => page.locator('[id^=launch-]:visible').getByText('Запустить исследование').click();
     const decline = () => click('Отклонить все и продолжить');
     async function download(format) {
@@ -31,9 +32,9 @@ async function scenario(browser, width) {
     try {
         await page.goto(origin);
         await click('Войти в демо');
-        await click('+Новое исследование');
+        await newStudy();
         await page.locator('[id^="schema-field-0-"]:visible').fill('Проверка карты');
-        await text('Сохранено · версия 1').waitFor();
+        await text('Сохранено, версия 1').waitFor();
         await page.locator('.quick [aria-label=Карта]').click();
         await text('Пространственных данных нет.').waitFor();
         await page.locator('.tabs').getByText('Проверка карты',{exact:true}).click();
@@ -42,18 +43,18 @@ async function scenario(browser, width) {
             type: 'Feature', properties: { label: 'Демо' }, geometry: { type: 'Point', coordinates: [37, 55] },
         })) };
         await page.locator('.picker input[type=file]').first().setInputFiles(file);
-        await text('Сохранено · версия 2').waitFor();
+        await text('Сохранено, версия 2').waitFor();
         await page.keyboard.press('Escape');
         await page.locator('.quick [aria-label=Карта]').click();
         const map = page.locator('.pane:visible');
-        const point = map.locator('circle').first();
+        const point = map.locator('.geo circle').first();
         await point.waitFor();
         await context.setOffline(true);
         if (mobile) await point.tap();
         else await point.click();
-        await text('label · Демо').waitFor();
+        await text('label: Демо').waitFor();
         await map.getByLabel('Увеличить').click();
-        await text('×2').waitFor();
+        await text('Масштаб: 2').waitFor();
         const layer = map.getByRole('checkbox').first();
         await layer.uncheck();
         await point.waitFor({ state: 'hidden' });
@@ -73,10 +74,10 @@ async function scenario(browser, width) {
         await text('Рекомендации из библиотеки').waitFor();
         await page.reload();
         await page.locator('.sources input').first().check();
-        await click('Подтвердить выбор · 1');
+        await click('Подтвердить выбор: 1');
         await text('Запуск № 2').waitFor();
         assert.equal((await download('JSON')).sources.length, 2);
-        await text('Материалы исследования · 2').waitFor();
+        await text('Материалы исследования: 2').waitFor();
         await page.getByLabel('Имитировать сбой следующего запуска').check();
         await run();
         await decline();
@@ -88,17 +89,17 @@ async function scenario(browser, width) {
         assert.deepEqual(await download('JSON'), first);
         await fit();
         await click('Обзор');
-        await page.locator('.catalog').getByLabel('Действия · Проверка карты').click();
+        await page.locator('.catalog').getByLabel('Действия: Проверка карты').click();
         await page.locator('.n-dropdown-menu').getByText('Экспорт').click();
         assert.equal((await download('JSON')).sources.length, 2);
         await page.keyboard.press('Escape');
-        await click('+Новое исследование');
+        await newStudy();
         await page.locator('[id^="schema-field-0-"]:visible').fill('Без рекомендаций');
-        await text('Сохранено · версия 1').waitFor();
+        await text('Сохранено, версия 1').waitFor();
         await run();
         await page.locator('.sources input').first().waitFor();
         for (const input of await page.locator('.sources input').all()) await input.check();
-        await click('Подтвердить выбор · 2');
+        await click('Подтвердить выбор: 2');
         await text('Запуск № 1').waitFor();
         await run();
         await text('Запуск № 2').waitFor();

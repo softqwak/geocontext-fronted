@@ -128,7 +128,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
         <template v-if="current">
             <div role="status" class="actions">
                 <n-tag :type="current.state === 'failed' ? 'error' : 'success'">{{ states[current.state] }}</n-tag>
-                <small>Исследование · версия {{ current.research.version }} · {{ dateLabel(current.createdAt) }}</small>
+                <small>Исследование, версия {{ current.research.version }}, {{ dateLabel(current.createdAt) }}</small>
             </div>
             <progress v-if="!finished(current.state)" aria-label="Ход запуска" max="4"
                 :value="current.state === 'queued' ? 0 : current.state === 'searching' ? 1 : current.state === 'awaiting_confirmation' ? 2 : 3"
@@ -147,7 +147,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
                     <Source :api="api" :source="s" />
                 </div>
                 <div><n-button type="primary" :disabled="busy || !!error" @click="confirmSources">
-                    {{ accepted.length ? 'Подтвердить выбор · ' + accepted.length : 'Отклонить все и продолжить' }}
+                    {{ accepted.length ? 'Подтвердить выбор: ' + accepted.length : 'Отклонить все и продолжить' }}
                 </n-button></div>
                 </div>
             </n-modal>
@@ -158,7 +158,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
         <small v-if="!history.length">Запусков пока нет</small>
         <div v-for="(r, i) in history" :key="r.id" class="actions">
             <strong>№ {{ history.length - i }}</strong>
-            {{ dateLabel(r.createdAt) }} · {{ states[r.state] }}
+            <span>{{ dateLabel(r.createdAt) }}</span>
+            <span>{{ states[r.state] }}</span>
             <n-button v-if="r.state === 'succeeded'" size="small" secondary @click="show(r.id)">
                 {{ report?.runId === r.id ? 'К отчёту' : 'Открыть отчёт' }}
             </n-button>

@@ -4,6 +4,7 @@ import { NButton } from 'naive-ui';
 import type { GeoContextApi } from '../../api/api.ts';
 import type { VersionRef } from '../../api/contract.ts';
 import { parseGeo, type Shape, type Point } from './geo.ts';
+import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{ api: GeoContextApi; refs: VersionRef[]; titles?: string[] }>();
 type Layer = { name: string; shapes: Shape[] };
@@ -35,7 +36,7 @@ watch(() => JSON.stringify(props.refs), async (_, previous, cleanup) => {
         try {
             const m = await props.api.material(key);
             if (m.kind !== 'geojson') return;
-            const name = (props.titles?.[i] ?? m.name) + ' · ред. ' + key.version;
+            const name = (props.titles?.[i] ?? m.name) + ', ред. ' + key.version;
             return { name, shapes: parseGeo(await props.api.original(key)).shapes };
         } catch { failed.push(key.id); }
     }));
@@ -58,7 +59,7 @@ async function background(event: Event) {
         if (file.size > 2000000) throw new Error();
         const { shapes } = parseGeo(await file.text());
         if (!shapes.length) throw new Error();
-        backdrop.value = { name: 'Подложка · ' + file.name, shapes };
+        backdrop.value = { name: 'Подложка: ' + file.name, shapes };
         hidden.value = hidden.value.filter(i => i < layers.value.length);
         reset();
     } catch { backgroundError.value = true; }
@@ -103,22 +104,29 @@ function move(e: PointerEvent) {
 
 <template>
     <div class="stack">
-        <small v-if="loading">Загрузка слоёв…</small>
-        <small v-else-if="errors.length" role="alert">Не удалось открыть слои · {{ errors.join(', ') }}</small>
+        <small v-if="loading">Загрузка слоёв</small>
+        <small v-else-if="errors.length" role="alert">Не удалось открыть слои: {{ errors.join(', ') }}</small>
         <p v-else-if="!layers.some(l => l.shapes.length)">Пространственных данных нет.</p>
         <div v-if="all.some(l => l.shapes.length)" class="stack">
             <div class="actions">
-                <n-button aria-label="Увеличить" @click="zoom(2)">+</n-button>
-                <n-button aria-label="Уменьшить" @click="zoom(.5)">−</n-button>
-                <n-button @click="reset">Все объекты</n-button>
-                <small>×{{ scale }}</small>
+                <n-button aria-label="Увеличить" title="Увеличить" @click="zoom(2)">
+                    <template #icon><Icon name="zoom-in" /></template>
+                </n-button>
+                <n-button aria-label="Уменьшить" title="Уменьшить" @click="zoom(.5)">
+                    <template #icon><Icon name="zoom-out" /></template>
+                </n-button>
+                <n-button @click="reset">
+                    <template #icon><Icon name="scan" /></template>
+                    Все объекты
+                </n-button>
+                <small>Масштаб: {{ scale }}</small>
             </div>
             <svg class="geo" viewBox="-400 -220 800 440" aria-label="Карта объектов" @pointerdown="begin"
                 @pointermove="move" @pointerup="drag = undefined" @pointercancel="drag = undefined">
                 <g :transform="'scale(' + scale + ') translate(' + offset.join(' ') + ')'">
                     <g v-for="layer in drawing" v-show="!hidden.includes(layer.i)" :key="layer.i" :stroke="layer.color" :fill="layer.color">
                         <g v-for="(item, j) in layer.items" :key="j" tabindex="0" role="button"
-                            :aria-label="all[layer.i].name + ' · ' + (j + 1)" @click="selected = item.shape"
+                            :aria-label="all[layer.i].name + ', объект ' + (j + 1)" @click="selected = item.shape"
                             @keydown.enter="selected = item.shape">
                             <circle v-if="item.shape.kind === 'point'" :cx="item.center[0]" :cy="item.center[1]"
                                 :r="10 / scale" stroke="white" :stroke-width="3 / scale" />
@@ -137,17 +145,18 @@ function move(e: PointerEvent) {
             </div>
             <div v-if="selected" class="selected">
                 <strong>Атрибуты объекта</strong>
-                <div v-for="(value, key) in selected.attributes" :key="key">{{ key }} · {{ value }}</div>
-                <span v-if="!Object.keys(selected.attributes).length"> · нет свойств</span>
+                <div v-for="(value, key) in selected.attributes" :key="key"><span class="attr-key">{{ key }}:</span> {{ value }}</div>
+                <span v-if="!Object.keys(selected.attributes).length">Нет свойств</span>
             </div>
             <small v-else>Перетаскивайте карту для перемещения. Нажмите на объект для просмотра атрибутов.</small>
         </div>
         <div class="actions">
-            <label class="action upload">Локальная подложка GeoJSON
+            <label class="action upload">
+                <Icon name="upload" :size="14" />Локальная подложка GeoJSON
                 <input type="file" accept=".geojson" @change="background" />
             </label>
             <n-button v-if="backdrop" @click="backdrop = undefined; selected = undefined; reset()">Убрать подложку</n-button>
-            <small>До 2 МБ · только для просмотра</small>
+            <small>До 2 МБ, только для просмотра</small>
         </div>
         <small v-if="backgroundError" role="alert">Проверьте размер и геометрию подложки.</small>
     </div>

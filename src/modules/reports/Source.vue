@@ -16,7 +16,7 @@ async function show() {
 
 <template>
     <details @toggle="show">
-        <summary>{{ name }} · ред. {{ source.version }}</summary>
-        <pre class="original">{{ text ?? 'Загрузка…' }}</pre>
+        <summary>{{ name }}, ред. {{ source.version }}</summary>
+        <pre class="original">{{ text ?? 'Загрузка' }}</pre>
     </details>
 </template>

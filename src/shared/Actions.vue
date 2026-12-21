@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { NDropdown } from 'naive-ui';
+import Icon from './Icon.vue';
 
 defineProps<{ label: string; items: string[] }>();
 const emit = defineEmits<{ select: [label: string] }>();
@@ -22,7 +23,8 @@ defineExpose({ open });
 </script>
 
 <template>
-    <button ref="button" :aria-label="'Действия · ' + label" aria-haspopup="menu" @click.stop="open()">•••</button>
+    <button ref="button" class="icon-btn" :aria-label="'Действия: ' + label" aria-haspopup="menu" title="Действия"
+        @click.stop="open()"><Icon name="ellipsis" /></button>
     <n-dropdown trigger="manual" placement="bottom-end" :x="x" :y="y" :show="visible"
         :options="items.map(label => ({ label, key: label }))" @clickoutside="visible = false"
         @select="close(); emit('select', $event)" @esc="close" />

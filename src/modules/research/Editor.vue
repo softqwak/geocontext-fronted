@@ -8,6 +8,7 @@ import { draftWriter } from './draft.ts';
 import SchemaForm from '../../schemas/SchemaForm.vue';
 import Runs from '../runs/Runs.vue';
 import Library from '../library/Library.vue';
+import { settings } from '../../shared/settings.ts';
 
 const props = defineProps<{ api: GeoContextApi; demo: boolean; id?: string; active: boolean; uid: number; run?: string }>();
 const emit = defineEmits<{ expired: []; saved: [id: string]; refresh: []; report: [id: string]; map: []; document: [key: VersionRef]; inspect: [key: VersionRef]; search: [key: VersionRef]; event: [text: string, error: boolean] }>();
@@ -50,7 +51,7 @@ async function load() {
         study.value = saved?.data.key;
         write = draftWriter(props.api, saved);
         savedId = saved?.data.key.id ?? '';
-        status.value = saved ? 'Сохранено · версия ' + saved.data.key.version : 'Черновик появится после первого изменения';
+        status.value = saved ? 'Сохранено, версия ' + saved.data.key.version : 'Черновик появится после первого изменения';
         conflict.value = dirty.value = false;
         if (saved) emit('refresh');
     } catch (e) {
@@ -64,7 +65,7 @@ function changed() {
     dirty.value = true;
     status.value = 'Есть изменения';
     clearTimeout(timer);
-    if (!error.value) timer = setTimeout(flush, 400);
+    if (!error.value) timer = setTimeout(flush, settings.autosaveDelay);
 }
 
 async function drain() {
@@ -72,7 +73,7 @@ async function drain() {
     while (dirty.value && !disposed && !blocked.value) {
         const current = revision;
         const form = schema.value!;
-        status.value = 'Сохранение…';
+        status.value = 'Сохранение';
         try {
             const result = await write({
                 title: String(values.value.get('name') ?? '').trim() || 'Без названия',
@@ -81,7 +82,7 @@ async function drain() {
             });
             study.value = result?.data.key;
             dirty.value = current !== revision;
-            status.value = result ? 'Сохранено · версия ' + result.data.key.version : 'Пустой черновик';
+            status.value = result ? 'Сохранено, версия ' + result.data.key.version : 'Пустой черновик';
             if (result && !disposed) {
                 savedId = result.data.key.id;
                 emit('saved', savedId);
@@ -143,7 +144,7 @@ onUnmounted(() => {
 <template>
     <div class="stack">
         <div class="panel-heading">
-            <span class="save" role="status">{{ status || 'Загрузка…' }}</span>
+            <span class="save" role="status">{{ status || 'Загрузка' }}</span>
             <router-link to="/">Все исследования</router-link>
         </div>
         <n-alert v-if="error" type="error">
@@ -163,7 +164,7 @@ onUnmounted(() => {
                 </div>
             </div>
             <div class="actions">
-                <n-button :disabled="!!blocked || locked" @click="picker = true">Материалы исследования · {{ materials.length }}</n-button>
+                <n-button :disabled="!!blocked || locked" @click="picker = true">Материалы исследования: {{ materials.length }}</n-button>
                 <n-button :disabled="!study" @click="emit('map')">Карта</n-button>
             </div>
             <n-modal v-model:show="picker" preset="card" title="Материалы" style="width:min(920px,95vw)">

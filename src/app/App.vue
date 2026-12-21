@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NAlert, NButton, NConfigProvider, ruRU } from 'naive-ui';
-import type { GlobalThemeOverrides } from 'naive-ui';
+import { NAlert, NButton, NConfigProvider, darkTheme, ruRU } from 'naive-ui';
 import { ApiError } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
 import type { Session } from '../api/contract.ts';
+import { useAppearance } from '../shared/settings.ts';
 const Workspace = defineAsyncComponent(() => import('../workspace/Workspace.vue'));
 
 const props = defineProps<{ api: GeoContextApi; demo: boolean }>();
 const route = useRoute();
 const router = useRouter();
+const { resolvedTheme, themeOverrides: theme } = useAppearance();
 const session = shallowRef<Session | null>(null);
 const loadingSession = ref(true);
 const sessionError = ref('');
@@ -18,14 +19,6 @@ const actionError = ref('');
 const busy = ref(false);
 const workspace = ref<InstanceType<typeof Workspace>>();
 let expiry: ReturnType<typeof setTimeout>;
-const theme: GlobalThemeOverrides = {
-    common: {
-        primaryColor: '#14664f', primaryColorHover: '#197b5f', primaryColorPressed: '#0d503e',
-        primaryColorSuppl: '#197b5f', borderRadius: '3px', fontSize: '13px', heightMedium: '28px', heightSmall: '25px',
-        fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-        textColorBase: '#192a24',
-    },
-};
 
 function message(error: unknown) {
     if (error instanceof ApiError && error.code === 'unsupported_response') {
@@ -97,14 +90,14 @@ onMounted(checkSession);
 </script>
 
 <template>
-    <n-config-provider :theme-overrides="theme" :locale="ruRU">
+    <n-config-provider :theme="resolvedTheme === 'dark' ? darkTheme : null" :theme-overrides="theme" :locale="ruRU">
         <a class="skip" href="#content">Перейти к содержимому</a>
         <Workspace v-if="session" ref="workspace" :api="api" :demo="demo" :agent="session.agent.name"
             :busy="busy" :error="actionError" @expired="setSession(null)" @logout="signOut" />
         <main v-else id="content" class="guest">
             <h2>Геоконтекст</h2>
         <n-alert v-if="actionError" type="error">{{ actionError }}</n-alert>
-        <p v-if="loadingSession" role="status">Проверяем сеанс…</p>
+        <p v-if="loadingSession" role="status">Проверяем сеанс</p>
         <section v-else-if="sessionError" class="panel guest">
             <h1>Сервис недоступен</h1>
             <p>{{ sessionError }}</p>

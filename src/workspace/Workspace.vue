@@ -9,14 +9,17 @@ import Editor from '../modules/research/Editor.vue';
 import Library from '../modules/library/Library.vue';
 import GeoMap from '../modules/map/GeoMap.vue';
 import Grip from '../shared/Grip.vue';
+import Icon from '../shared/Icon.vue';
+import { diagnosticsTabs, settings, type DiagnosticsTab } from '../shared/settings.ts';
 import Explorer from './Explorer.vue';
 import Inspector from './Inspector.vue';
 import Panel from './Panel.vue';
 import Reader from './Reader.vue';
 import CommandBar from './CommandBar.vue';
+import SettingsDialog from './SettingsDialog.vue';
 import { useLayout } from './layout.ts';
 import { useTabs, type Tab } from './tabs.ts';
-import { invoke, type Command } from './commands.ts';
+import { invoke, shortcutLabel, type Command } from './commands.ts';
 
 const props = defineProps<{ api: GeoContextApi; agent: string; demo: boolean; busy: boolean; error: string }>();
 const emit = defineEmits<{ expired: []; logout: [] }>();
@@ -34,8 +37,12 @@ const selected = ref('');
 const selectedDoc = shallowRef<VersionRef>();
 const features = shallowReactive(new Map<number, Record<string, unknown> | undefined>());
 const help = ref(false);
+const settingsOpen = ref(false);
 const log = ref<{ date: string; text: string; failed: boolean; uid: number }[]>([]);
-const diagnostic = ref('Запуски');
+const diagnostic = computed<DiagnosticsTab>({
+    get: () => settings.diagnosticsTab,
+    set: value => { settings.diagnosticsTab = value; },
+});
 const history = shallowRef<RunSummary[]>([]);
 const failed = ref(false);
 const editor = computed(() => editors.get(active.value));
@@ -46,14 +53,14 @@ const source = computed(() => selectedDoc.value ?? (current.value.kind === 'docu
 const runs = computed(() => editor.value?.runs?.history ?? history.value);
 const names: Record<string, string> = { home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование' };
 function title(t: Tab) {
-    if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ' · ' + t.version;
-    const prefix = t.kind === 'result' ? 'Отчёт · ' : t.kind === 'map' ? 'Карта · ' : '';
+    if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ', ред. ' + t.version;
+    const prefix = t.kind === 'result' ? 'Отчёт: ' : t.kind === 'map' ? 'Карта: ' : '';
     return names[t.kind] ?? (prefix + (study(t.id)?.title ?? (t.id || 'Не найдено')));
 }
 function record(text: string, error = false, uid = active.value) {
     log.value.unshift({ date: new Date().toLocaleTimeString('ru'), text, failed: error, uid });
     log.value.length = Math.min(150, log.value.length);
-    if (error) {
+    if (error && settings.autoOpenDiagnostics) {
         diagnostic.value = 'Ошибки';
         layout.value.bottom = true;
         maximized.value = false;
@@ -79,7 +86,7 @@ function activity(t: Tab, text: string, error: boolean) {
     if (text === states.succeeded) void reload();
     if (text === states.awaiting_confirmation && t.uid !== active.value) {
         diagnostic.value = 'Журнал';
-        layout.value.bottom = true;
+        if (settings.autoOpenDiagnostics) layout.value.bottom = true;
     }
 }
 function editable(id: string) {
@@ -113,7 +120,7 @@ watch(item, async (value, _, cleanup) => {
         else if (live) record('Не удалось получить историю', true);
     }
 });
-watch(() => title(current.value), value => { document.title = value + ' · Геоконтекст'; }, { immediate: true });
+watch(() => title(current.value), value => { document.title = value + ' | Геоконтекст'; }, { immediate: true });
 watch(active, () => {
     drawer.value = '';
     selectedDoc.value = undefined;
@@ -164,30 +171,31 @@ const commands = computed<Command[]>(() => {
     const t = current.value;
     const s = item.value;
     return [
-        { group: 'Файл', label: 'Новое исследование', icon: '+', tool: 'Новое исследование', shortcut: 'Ctrl+Alt+N', execute: () => router.push('/research/new') },
-        { group: 'Файл', label: 'Все исследования', icon: '▤', shortcut: 'Alt+Digit1', execute: () => filter('Все') },
-        { group: 'Файл', label: 'Сохранить', icon: '▣', shortcut: 'Ctrl+S', disabled: !e?.dirty, execute: () => e?.flush() },
+        { group: 'Файл', label: 'Новое исследование', icon: 'plus', tool: 'Новое исследование', shortcut: 'Ctrl+Alt+N', execute: () => router.push('/research/new') },
+        { group: 'Файл', label: 'Все исследования', icon: 'list', shortcut: 'Alt+Digit1', execute: () => filter('Все') },
+        { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty, execute: () => e?.flush() },
         { group: 'Файл', label: 'Выйти', disabled: props.busy, execute: () => emit('logout') },
         ...['Переименовать','Дублировать','Удалить'].map(label => ({ group: 'Правка', label,
             disabled: !s || t.kind !== 'home', execute: () => s && home.value?.choose(s, label) })),
         { group: 'Вид', label: 'Проводник', shortcut: 'Ctrl+B', execute: () => toggle('left') },
         { group: 'Вид', label: 'Свойства', shortcut: 'Alt+Enter', execute: () => toggle('right') },
         { group: 'Вид', label: 'Диагностика', shortcut: 'Ctrl+J', execute: () => toggle('bottom') },
-        ...['Компактно','Комфортно','Увеличено'].map((label,i) => ({ group: 'Вид', label, submenu: 'Плотность', execute: () => layout.value.density = i })),
-        { group: 'Исследование', label: 'Запустить исследование', icon: '▷', tool: 'Запуск', shortcut: 'Ctrl+Enter',
+        { group: 'Вид', label: 'Настройки', shortcut: 'Ctrl+Comma', execute: () => settingsOpen.value = true },
+        ...['Компактно','Комфортно','Увеличено'].map((label,i) => ({ group: 'Вид', label, submenu: 'Плотность', execute: () => layout.value.density = i as 0 | 1 | 2 })),
+        { group: 'Исследование', label: 'Запустить исследование', icon: 'play', tool: 'Запуск', shortcut: 'Ctrl+Enter',
             disabled: !e?.runs || e.runs.unavailable, execute: () => { e?.section('launch'); e?.runs?.start(); } },
         { group: 'Исследование', label: 'История запусков', disabled: !s, execute: () => s && action(s, 'История запусков') },
-        { group: 'Данные', label: 'Материалы', icon: '+', tool: 'Материал', disabled: !e?.schema || e.locked, execute: () => e?.section('materials') },
-        { group: 'Данные', label: 'Библиотека', icon: '▥', tool: 'Библиотека', shortcut: 'Ctrl+Alt+L', execute: () => router.push('/library') },
-        { group: 'Карта', label: 'Карта', icon: '◇', tool: 'Карта', disabled: !s, execute: () => s && action(s, 'Карта') },
-        { group: 'Инструменты', label: 'Обновить список', icon: '↻', execute: () => { void changedCatalog(); void library.value?.refresh(); } },
-        { group: 'Инструменты', label: 'Поиск команды', icon: '⌕', tool: 'Команды…', shortcut: 'Ctrl+K', execute: () => bar.value?.open() },
+        { group: 'Данные', label: 'Материалы', icon: 'paperclip', tool: 'Материал', disabled: !e?.schema || e.locked, execute: () => e?.section('materials') },
+        { group: 'Данные', label: 'Библиотека', icon: 'library', tool: 'Библиотека', shortcut: 'Ctrl+Alt+L', execute: () => router.push('/library') },
+        { group: 'Карта', label: 'Карта', icon: 'map', tool: 'Карта', disabled: !s, execute: () => s && action(s, 'Карта') },
+        { group: 'Инструменты', label: 'Обновить список', icon: 'refresh-cw', execute: () => { void changedCatalog(); void library.value?.refresh(); } },
+        { group: 'Инструменты', label: 'Поиск команды', icon: 'search', tool: 'Команды', shortcut: 'Ctrl+K', execute: () => bar.value?.open() },
         { group: 'Окно', label: 'Следующая вкладка', shortcut: 'Alt+BracketRight', execute: () => cycle(1) },
         { group: 'Окно', label: 'Предыдущая вкладка', shortcut: 'Alt+BracketLeft', execute: () => cycle(-1) },
         { group: 'Окно', label: 'Закрепить / открепить', disabled: !t.uid, execute: () => t.pinned = !t.pinned },
         { group: 'Окно', label: 'Закрыть вкладку', shortcut: 'Alt+W', disabled: t.pinned, execute: () => close(t) },
-        { group: 'Окно', label: 'Разделить редактор', icon: '◫', disabled: narrow.value || tabs.value.length < 2, execute: split },
-        { group: 'Окно', label: 'Развернуть редактор', icon: '⛶', shortcut: 'Ctrl+Shift+F', execute: () => maximized.value = !maximized.value },
+        { group: 'Окно', label: 'Разделить редактор', icon: 'columns-2', disabled: narrow.value || tabs.value.length < 2, execute: split },
+        { group: 'Окно', label: 'Развернуть редактор', icon: maximized.value ? 'minimize-2' : 'maximize-2', shortcut: 'Ctrl+Shift+F', execute: () => maximized.value = !maximized.value },
         { group: 'Окно', label: 'Восстановить расположение', execute: () => { reset(); beside.value = undefined; } },
         ...props.demo ? [{ group: 'Справка', label: 'Пример отчёта', execute: () => router.push('/reports/demo-run') }] : [],
         { group: 'Справка', label: 'Горячие клавиши', shortcut: 'F1', execute: () => help.value = true },
@@ -208,14 +216,13 @@ onUnmounted(() => window.removeEventListener('resize', resize));
 
 <template>
     <div class="desktop" :class="'density-' + layout.density">
-        <CommandBar ref="bar" :commands="commands" :demo="demo" :agent="agent" :narrow="narrow" />
+        <CommandBar ref="bar" :commands="commands" :demo="demo" :agent="agent" :narrow="narrow"
+            :show-quick="settings.showQuick" :labels="settings.toolbarLabels"
+            :left-open="narrow ? drawer === 'left' : layout.left" :bottom-open="layout.bottom"
+            @toggle="toggle" @settings="settingsOpen = true" />
         <div class="body">
-            <nav v-if="!maximized && !narrow" class="rail">
-                <button v-for="[icon,label] in [['▤','Проводник'],['▥','Библиотека'],['◇','Карта'],['◷','Диагностика'],['ⓘ','Свойства']]"
-                    :key="label" :title="label" :aria-label="label" @click="execute(label)">{{ icon }}</button>
-            </nav>
             <div v-if="drawer" class="shade" @click="drawer = ''"></div>
-            <Panel v-show="!maximized && (narrow ? drawer === 'left' : layout.left)" title="Проводник"
+            <Panel v-show="!maximized && (narrow ? drawer === 'left' : layout.left)" title="Проводник" side="left"
                 :style="{ width: layout.width + 'px' }" @close="toggle('left')">
                 <Explorer :api="api" @inspect="inspect" @search="findMaterial" @error="record('Материал недоступен',true)" :studies="studies" :materials="materials" :selected="item?.key.id"
                     @action="action" @source="openSource" @filter="filter" />
@@ -228,16 +235,27 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                         @dragstart="drag = i" @dragover.prevent @drop.prevent="move(drag,i)" @dragend="drag = -1"
                         @keydown.alt.left.prevent="move(i,i-1)" @keydown.alt.right.prevent="move(i,i+1)">
                         <button :title="title(t)" @click="router.push(t.path)">{{ title(t) }}</button>
-                        <button v-if="t.uid" :aria-label="t.pinned ? 'Открепить' : 'Закрепить'" @click="t.pinned = !t.pinned">{{ t.pinned ? '◆' : '◇' }}</button>
-                        <button v-if="!t.pinned" aria-label="Закрыть вкладку" @click="close(t)">×</button>
+                        <button v-if="t.uid" class="icon-btn" :aria-label="t.pinned ? 'Открепить' : 'Закрепить'"
+                            :title="t.pinned ? 'Открепить' : 'Закрепить'" @click="t.pinned = !t.pinned">
+                            <Icon name="pin" :size="13" :filled="t.pinned" />
+                        </button>
+                        <button v-if="!t.pinned" class="icon-btn" aria-label="Закрыть вкладку" title="Закрыть вкладку" @click="close(t)">
+                            <Icon name="x" :size="14" />
+                        </button>
                     </div>
-                    <button title="Новое исследование" @click="execute('Новое исследование')">+</button>
+                    <button class="icon-btn" title="Новое исследование" aria-label="Новое исследование" @click="execute('Новое исследование')">
+                        <Icon name="plus" :size="15" />
+                    </button>
+                    <button class="icon-btn end" :title="maximized ? 'Свернуть редактор' : 'Развернуть редактор'"
+                        :aria-label="maximized ? 'Свернуть редактор' : 'Развернуть редактор'" @click="maximized = !maximized">
+                        <Icon :name="maximized ? 'minimize-2' : 'maximize-2'" :size="15" />
+                    </button>
                 </nav>
                 <div class="panes">
                     <section v-for="t in tabs" v-show="active === t.uid || beside === t.uid" :key="t.uid"
                         class="pane" :class="{ secondary: beside === t.uid }" :aria-label="title(t)">
                         <Home v-if="t.kind === 'home'" :ref="el => home = el as InstanceType<typeof Home>" :api="api"
-                            :list="studies" :selected="selected" :editable="editable" :reload="changedCatalog" @removed="removed"
+                            :list="studies" :materials="materials" :selected="selected" :editable="editable" :reload="changedCatalog" @removed="removed"
                             @select="selected = $event.key.id" @expired="emit('expired')" @event="record($event,true,t.uid)" />
                         <Editor v-else-if="['form','editor'].includes(t.kind)"
                             :ref="el => { if (el) editors.set(t.uid, el as InstanceType<typeof Editor>); else editors.delete(t.uid) }"
@@ -260,8 +278,10 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                     <Grip vertical reverse label="Диагностика" :size="layout.height" @resize="layout.height = $event; resize()" />
                     <div class="diagnostics" :style="{ height: layout.height + 'px' }">
                         <nav class="actions">
-                            <button v-for="d in ['Запуски','Журнал','Ошибки']" :key="d" :aria-pressed="diagnostic === d" @click="diagnostic = d">{{ d }}</button>
-                            <button class="end" aria-label="Скрыть диагностику" @click="toggle('bottom')">×</button>
+                            <button v-for="d in diagnosticsTabs" :key="d" :aria-pressed="diagnostic === d" @click="diagnostic = d">{{ d }}</button>
+                            <button class="end icon-btn" title="Свернуть диагностику" aria-label="Свернуть диагностику" @click="toggle('bottom')">
+                                <Icon name="panel-bottom-close" />
+                            </button>
                         </nav>
                         <div class="scroll">
                             <template v-if="diagnostic === 'Запуски'">
@@ -285,21 +305,33 @@ onUnmounted(() => window.removeEventListener('resize', resize));
             </main>
             <Grip v-if="!maximized && !narrow && layout.right" reverse label="Свойства" :size="layout.inspector"
                 @resize="layout.inspector = $event; resize()" />
-            <Panel v-show="!maximized && (narrow ? drawer === 'right' : layout.right)" title="Свойства"
+            <Panel v-show="!maximized && (narrow ? drawer === 'right' : layout.right)" title="Свойства" side="right"
                 :style="{ width: layout.inspector + 'px' }" class="right" @close="toggle('right')">
                 <Inspector :api="api" :item="item" :studies="studies" :source="source" :attributes="features.get(active)"
                     :run="current.run" @source="openSource" @event="record" />
             </Panel>
         </div>
-        <footer>
-            <button @click="execute('Обновить список')">● {{ failed ? 'Ошибка связи' : demo ? 'Локально' : 'Сеанс активен' }}</button>
+        <footer v-if="settings.showStatus">
+            <button @click="execute('Обновить список')">
+                <span class="status-dot" :class="{ failed }"></span>
+                {{ failed ? 'Ошибка связи' : demo ? 'Локально' : 'Сеанс активен' }}
+            </button>
             <span>{{ editor?.status || item?.title || title(current) }}</span>
-            <button class="end" @click="toggle('bottom')">{{ runs[0] ? states[runs[0].state] : 'Запуски' }} · {{ runs.length }}</button>
-            <button @click="toggle('right')">Свойства</button>
+            <button class="end" :title="layout.bottom ? 'Скрыть диагностику' : 'Показать диагностику'" @click="toggle('bottom')">
+                <Icon name="activity" :size="14" />
+                {{ runs[0] ? states[runs[0].state] : 'Запуски' }} ({{ runs.length }})
+            </button>
+            <button :title="layout.right ? 'Скрыть свойства' : 'Показать свойства'" @click="toggle('right')">
+                <Icon name="info" :size="14" />
+                Свойства
+            </button>
         </footer>
-        <n-modal v-model:show="help" preset="card" title="Горячие клавиши" style="width:min(440px,96vw)">
-            <div v-for="c in commands.filter(c => c.shortcut)" :key="c.label" class="panel-heading">{{ c.label }} <kbd>{{ c.shortcut }}</kbd></div>
-            <p>Alt + ← / → меняет порядок вкладок в фокусе. Для сравнения откройте две вкладки и выберите «Разделить редактор».</p>
+        <n-modal v-model:show="help" preset="card" title="Горячие клавиши" style="width:min(460px,96vw)">
+            <div v-for="c in commands.filter(c => c.shortcut)" :key="c.label" class="panel-heading">
+                {{ c.label }} <kbd>{{ shortcutLabel(c.shortcut) }}</kbd>
+            </div>
+            <p>Сочетания Alt + [ и Alt + ] меняют порядок вкладок в фокусе. Для сравнения откройте две вкладки и выберите «Разделить редактор».</p>
         </n-modal>
+        <SettingsDialog v-model:show="settingsOpen" @reset-layout="reset()" />
     </div>
 </template>

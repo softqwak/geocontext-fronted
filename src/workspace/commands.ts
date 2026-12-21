@@ -1,16 +1,24 @@
+import type { IconName } from '../shared/icons.ts';
+
 export type Command = {
     group: string;
     label: string;
     execute: () => unknown;
     shortcut?: string;
     disabled?: boolean;
-    icon?: string;
+    icon?: IconName;
     tool?: string;
     submenu?: string;
 };
 
 export function invoke(command?: Command) {
     if (command && !command.disabled) command.execute();
+}
+
+export function shortcutLabel(value?: string) {
+    if (!value) return '';
+    return value.replace('Comma', ',').replace('BracketLeft', '[').replace('BracketRight', ']')
+        .replace('Digit1', '1').replace('Digit2', '2').replace('Digit3', '3');
 }
 
 export function shortcut(commands: Command[], event: KeyboardEvent) {

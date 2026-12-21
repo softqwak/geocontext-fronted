@@ -53,7 +53,7 @@ function validTable(columns: unknown, rows: unknown): rows is string[][] {
     </section>
     <p v-if="!report.blocks.some(b => b.kind === 'map')">Пространственных данных нет.</p>
     <details v-if="report.sources.length">
-        <summary>Все источники · {{ report.sources.length }}</summary>
+        <summary>Все источники: {{ report.sources.length }}</summary>
         <Source v-for="s in report.sources" :key="s.id + ':' + s.version" :source="s" :api="api" />
     </details>
 </template>
