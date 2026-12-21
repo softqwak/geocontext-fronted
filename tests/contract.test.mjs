@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import SwaggerParser from '@apidevtools/swagger-parser';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { isForm, isReport, supportedField } from '../src/contract.ts';
+import { isForm, isReport, supportedField } from '../src/api/contract.ts';
 
 const json = async path => JSON.parse(await readFile(new URL('../' + path, import.meta.url), 'utf8'));
 const ajv = new Ajv2020({ strict: false });

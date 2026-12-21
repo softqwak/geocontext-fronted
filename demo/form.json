@@ -1,11 +1,12 @@
 {
   "formatVersion": 1,
   "schemaId": "research",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "title": "Постановка задачи",
   "fields": [
     { "id": "name", "kind": "text", "label": "Название", "required": true },
-    { "id": "question", "kind": "textarea", "label": "Вопрос", "help": "Например, попадает ли учебный участок в границы парка?" },
+    { "id": "question", "kind": "textarea", "label": "Вопросы", "help": "Каждый вопрос с новой строки. Например, попадает ли участок в границы парка?" },
+    { "id": "agents", "kind": "textarea", "label": "Агенты исследования", "help": "Учебные идентификаторы по одному на строку. Сеанс остаётся за текущим агентом." },
     {
       "id": "topic",
       "kind": "select",

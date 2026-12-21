@@ -1,8 +1,8 @@
 import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
-import { createHttpApi } from './api.ts';
+import { createHttpApi } from '../api/api.ts';
 import App from './App.vue';
-import './style.css';
+import '../shared/style.css';
 
 const router = createRouter({
     history: createWebHistory(),
@@ -10,6 +10,10 @@ const router = createRouter({
         { path: '/', name: 'home', component: App, meta: { title: 'Главная' } },
         { path: '/login', name: 'login', component: App, meta: { title: 'Вход' } },
         { path: '/research/new', name: 'form', component: App, meta: { title: 'Новое исследование' } },
+        { path: '/research/:id', name: 'editor', component: App, meta: { title: 'Исследование' } },
+        { path: '/map/:id', name: 'map', component: App },
+        { path: '/document/:id/:version', name: 'document', component: App },
+        { path: '/result/:id/:run', name: 'result', component: App },
         { path: '/library', name: 'library', component: App, meta: { title: 'Библиотека' } },
         { path: '/reports/demo-run', name: 'report', component: App, meta: { title: 'Пример отчёта' } },
         { path: '/:rest(.*)*', name: 'missing', component: App, meta: { title: 'Страница не найдена' } },
@@ -17,7 +21,7 @@ const router = createRouter({
 });
 
 async function start() {
-    const api = __DEMO__ ? (await import('./demo-api.ts')).createDemoApi() : createHttpApi();
+    const api = __DEMO__ ? (await import('../mocks/demo-api.ts')).createDemoApi() : createHttpApi();
     const app = createApp(App, { api, demo: __DEMO__ }).use(router);
     await router.isReady();
     app.mount('#app');
