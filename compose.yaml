@@ -13,6 +13,10 @@ services:
       target: production
     ports:
       - "127.0.0.1:18770:8080"
+    networks:
+      default: {}
+      apps:
+        aliases: [geocontext-frontend]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
       interval: 10s
@@ -34,3 +38,7 @@ services:
       interval: 10s
       timeout: 4s
       start_period: 10s
+networks:
+  apps:
+    external: true
+    name: cybercore-apps-net
