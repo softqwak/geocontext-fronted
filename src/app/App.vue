@@ -4,11 +4,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NConfigProvider, darkTheme, ruRU } from 'naive-ui';
 import { ApiError } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
+import type { ResearchApi } from '../api/research-model.ts';
 import { sessionCapabilities, type Session } from '../api/contract.ts';
 import { useAppearance } from '../shared/settings.ts';
 const Workspace = defineAsyncComponent(() => import('../workspace/Workspace.vue'));
 
-const props = defineProps<{ api: GeoContextApi; demo: boolean }>();
+const props = defineProps<{ api: GeoContextApi; researchApi: ResearchApi; demo: boolean }>();
 const route = useRoute();
 const router = useRouter();
 const { resolvedTheme, themeOverrides: theme } = useAppearance();
@@ -92,7 +93,7 @@ onMounted(checkSession);
 <template>
     <n-config-provider :theme="resolvedTheme === 'dark' ? darkTheme : null" :theme-overrides="theme" :locale="ruRU">
         <a class="skip" href="#content">Перейти к содержимому</a>
-        <Workspace v-if="session" ref="workspace" :api="api" :demo="demo" :agent="session.agent.name"
+        <Workspace v-if="session" ref="workspace" :api="api" :research-api="researchApi" :demo="demo" :agent="session.agent.name"
             :capabilities="sessionCapabilities(session)" :busy="busy" :error="actionError"
             @expired="setSession(null)" @logout="signOut" />
         <main v-else id="content" class="guest">

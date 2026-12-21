@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, shallowReactive, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NModal } from 'naive-ui';
-import { ApiError, type GeoContextApi } from '../api/api.ts';
-import { states, dateLabel, type Capabilities, type Research, type Material, type VersionRef, type RunSummary } from '../api/contract.ts';
-import Home from '../modules/research/Home.vue';
+import { ApiError, isRouteUnavailable, type GeoContextApi } from '../api/api.ts';
+import { dateLabel, type Capabilities, type Material, type VersionRef } from '../api/contract.ts';
+import {
+    canDerive, cloneStudy, runStateLabels,
+    type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput,
+} from '../api/research-model.ts';
+import ResearchCatalog from '../modules/research/ResearchCatalog.vue';
 import Editor from '../modules/research/Editor.vue';
+import ResearchStart from '../modules/research/ResearchStart.vue';
+import ResearchReport from '../modules/research/ResearchReport.vue';
+import ResearchMapPage from '../modules/research/ResearchMapPage.vue';
 import Library from '../modules/library/Library.vue';
-import GeoMap from '../modules/map/GeoMap.vue';
 import Grip from '../shared/Grip.vue';
 import Icon from '../shared/Icon.vue';
 import { diagnosticsTabs, settings, type DiagnosticsTab } from '../shared/settings.ts';
@@ -29,7 +35,7 @@ import { invoke, shortcutLabel, type Command } from './commands.ts';
 import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
 
 const props = defineProps<{
-    api: GeoContextApi; agent: string; capabilities: Capabilities; demo: boolean; busy: boolean; error: string;
+    api: GeoContextApi; researchApi: ResearchApi; agent: string; capabilities: Capabilities; demo: boolean; busy: boolean; error: string;
 }>();
 const emit = defineEmits<{ expired: []; logout: [] }>();
 const router = useRouter();
@@ -49,21 +55,24 @@ const currentUid = computed(() => current.value?.uid);
 const editor = computed(() => current.value ? editors.get(current.value.uid) : undefined);
 
 const bar = ref<InstanceType<typeof CommandBar>>();
-const home = shallowRef<InstanceType<typeof Home>>();
+const home = shallowRef<InstanceType<typeof ResearchCatalog>>();
 const library = shallowRef<InstanceType<typeof Library>>();
-const studies = shallowRef<Research[]>([]);
+const studies = shallowRef<ResearchStudy[]>([]);
 const materials = shallowRef<Material[]>([]);
 const selected = ref('');
 const selectedDoc = shallowRef<VersionRef>();
 const features = shallowReactive(new Map<number, Record<string, unknown> | undefined>());
 const help = ref(false);
 const settingsOpen = ref(false);
+const renameTarget = ref<ResearchStudy>();
+const renameText = ref('');
+const deleteTarget = ref<ResearchStudy>();
 const log = ref<{ date: string; text: string; failed: boolean; uid: number }[]>([]);
 const diagnostic = computed<DiagnosticsTab>({
     get: () => settings.diagnosticsTab,
     set: value => { settings.diagnosticsTab = value; },
 });
-const history = shallowRef<RunSummary[]>([]);
+const history = shallowRef<ResearchRun[]>([]);
 const failed = ref(false);
 
 function navigateToCurrent() {
@@ -157,7 +166,9 @@ function saved(tab: Tab, id: string) {
     const path = router.resolve({ name: 'editor', params: { id } }).path;
     const next = setTabSaved(state.value, tab.uid, id, path);
     state.value = next;
+    selected.value = id;
     if (current.value?.uid === tab.uid) void router.replace(path);
+    void reload();
 }
 function newInPane(paneId: number) {
     if (state.value.activePane !== paneId) state.value = activatePaneState(state.value, paneId);
@@ -272,7 +283,7 @@ watch(() => route.fullPath, () => {
 }, { immediate: true });
 
 function study(id: string) {
-    return studies.value.find(s => s.key.id === id);
+    return studies.value.find(s => s.id === id);
 }
 const item = computed(() => {
     const t = current.value;
@@ -282,7 +293,10 @@ const item = computed(() => {
 });
 const source = computed(() => selectedDoc.value ?? (current.value?.kind === 'document'
     ? { id: current.value.id, version: current.value.version } : undefined));
-const runs = computed(() => editor.value?.runs?.history ?? history.value);
+const runs = computed<ResearchRun[]>(() => {
+    const value = editor.value?.history;
+    return Array.isArray(value) ? value : history.value;
+});
 const names: Record<string, string> = {
     home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование',
     account: 'Личный кабинет',
@@ -290,7 +304,9 @@ const names: Record<string, string> = {
 function title(t: Tab) {
     if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ', ред. ' + t.version;
     const prefix = t.kind === 'result' ? 'Отчёт: ' : t.kind === 'map' ? 'Карта: ' : '';
-    return names[t.kind] ?? (prefix + (study(t.id)?.title ?? (t.id || 'Не найдено')));
+    const target = study(t.id);
+    const label = target ? (target.title || 'Новое исследование') : (t.id || 'Не найдено');
+    return names[t.kind] ?? (prefix + label);
 }
 function record(text: string, error = false, uid = current.value?.uid ?? 0) {
     log.value.unshift({ date: new Date().toLocaleTimeString('ru'), text, failed: error, uid });
@@ -304,38 +320,47 @@ function record(text: string, error = false, uid = current.value?.uid ?? 0) {
 let generation = 0;
 async function reload() {
     const seq = ++generation;
-    try {
-        const [live, archive, files] = await Promise.all([props.api.researches(false), props.api.researches(true), props.api.materials()]);
-        if (seq !== generation) return;
-        studies.value = [...live, ...archive];
-        materials.value = files;
-        if (!study(selected.value)) selected.value = live[0]?.key.id ?? '';
-        failed.value = false;
-    } catch (e) {
-        if (e instanceof ApiError && e.status === 401) emit('expired');
-        else { failed.value = true; record('Каталог недоступен. Обновите список.', true); }
+    const [researchResult, filesResult] = await Promise.allSettled([
+        props.researchApi.list(),
+        props.api.materials(),
+    ]);
+    if (seq !== generation) return;
+    let broken = false;
+    if (researchResult.status === 'fulfilled') {
+        studies.value = researchResult.value;
+        if (!study(selected.value)) selected.value = researchResult.value.find(entry => !entry.archived)?.id ?? '';
+    } else {
+        const error = researchResult.reason;
+        if (error instanceof ApiError && error.status === 401) { emit('expired'); return; }
+        broken = true;
+        record(isRouteUnavailable(error) ? 'Интерфейс исследования новой модели не подключён к сервису.' : 'Каталог исследований недоступен.', true);
     }
+    if (filesResult.status === 'fulfilled') {
+        materials.value = filesResult.value;
+    } else {
+        const error = filesResult.reason;
+        if (error instanceof ApiError && error.status === 401) { emit('expired'); return; }
+        broken = true;
+        record('Библиотека недоступна. Обновите список.', true);
+    }
+    failed.value = broken;
 }
 function activity(t: Tab, text: string, error: boolean) {
     record(text, error, t.uid);
-    if (text === states.succeeded) void reload();
-    if (text === states.awaiting_confirmation && t.uid !== current.value?.uid) {
-        diagnostic.value = 'Журнал';
-        if (settings.autoOpenDiagnostics) layout.value.bottom = true;
-    }
+    if (text === runStateLabels.succeeded) void reload();
 }
 function editable(id: string) {
-    const t = tabs.value.find(t => t.kind === 'editor' && t.id === id);
+    const t = tabs.value.find(tab => tab.kind === 'editor' && tab.id === id);
     const e = t && editors.get(t.uid);
-    return !t || !!e && !e.locked && !e.dirty && !!e.schema;
+    return !t || !!e && !e.locked && !e.dirty && !!e.editable;
 }
 async function changedCatalog() {
     const previous = studies.value;
     await reload();
     for (const t of tabs.value) {
         if (t.kind === 'editor' && editable(t.id) &&
-            previous.find(s => s.key.id === t.id)?.key.version !== study(t.id)?.key.version) {
-            await editors.get(t.uid)?.load();
+            previous.find(s => s.id === t.id)?.version !== study(t.id)?.version) {
+            await editors.get(t.uid)?.load(false);
         }
     }
 }
@@ -348,10 +373,10 @@ watch(item, async (value, _, cleanup) => {
     cleanup(() => { live = false; });
     if (!value || editor.value) return;
     try {
-        const list = await props.api.history(value.key.id);
+        const list = await props.researchApi.runs(value.id);
         if (live) history.value = list;
-    } catch (e) {
-        if (e instanceof ApiError && e.status === 401) emit('expired');
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) emit('expired');
         else if (live) record('Не удалось получить историю', true);
     }
 });
@@ -391,22 +416,105 @@ function inspect(k?: VersionRef) {
 async function filter(label: string) {
     drawer.value = '';
     await router.push('/');
-    if (home.value) home.value.filter = label === 'Исследования' ? 'Все' : label;
+    if (home.value) home.value.filter = label === 'Исследования' ? 'all' : label === 'Избранное' ? 'favorite' : 'archive';
 }
-async function action(s: Research, cmd: string) {
-    selected.value = s.key.id;
+async function perform(s: ResearchStudy, cmd: string) {
+    const id = s.id;
+    selected.value = id;
     drawer.value = '';
-    const id = s.key.id;
-    if (cmd === 'Карта') return router.push('/map/' + id);
-    if (cmd === 'Отчёт') return s.latestSuccessfulRunId && router.push('/result/' + id + '/' + s.latestSuccessfulRunId);
-    if (cmd === 'Открыть' || cmd === 'Материалы' || cmd === 'Материалы исследования') {
-        await router.push('/research/' + id);
-        await nextTick();
-        if (cmd === 'Материалы' || cmd === 'Материалы исследования') editor.value?.section('materials');
-    } else if (cmd === 'Свойства') {
-        await router.push('/');
-        inspect();
-    } else home.value?.choose(s, cmd);
+    try {
+        if (cmd === 'Карта') { await router.push('/map/' + id); return; }
+        if (cmd === 'Отчёт' || cmd === 'Экспорт') {
+            if (s.latestSuccessfulRunId) await router.push('/result/' + id + '/' + s.latestSuccessfulRunId);
+            return;
+        }
+        if (cmd === 'Открыть' || cmd === 'Материалы' || cmd === 'Материалы исследования') {
+            await router.push('/research/' + id);
+            await nextTick();
+            if (cmd === 'Материалы' || cmd === 'Материалы исследования') editor.value?.section('materials');
+            return;
+        }
+        if (cmd === 'История запусков') {
+            await router.push('/research/' + id);
+            await nextTick();
+            editor.value?.section('history');
+            return;
+        }
+        if (cmd === 'Свойства') {
+            await router.push('/');
+            inspect();
+            return;
+        }
+        if (cmd === 'Дублировать') {
+            if (s.status === 'draft' || !canDerive(s)) return;
+            const copy = await props.researchApi.create({ kind: 'copy', id, version: s.version });
+            await reload();
+            await router.push('/research/' + copy.data.id);
+            return;
+        }
+        if (cmd === 'Переименовать') {
+            renameTarget.value = s;
+            renameText.value = s.title;
+            return;
+        }
+        if (cmd === 'В избранное' || cmd === 'Из избранного') {
+            const latest = await props.researchApi.get(id);
+            await props.researchApi.setFavorite(id, !s.favorite, latest.etag);
+            await reload();
+            return;
+        }
+        if (cmd === 'В архив' || cmd === 'Восстановить') {
+            const latest = await props.researchApi.get(id);
+            await props.researchApi.setArchived(id, !s.archived, latest.etag);
+            await reload();
+            return;
+        }
+        if (cmd === 'Удалить') {
+            deleteTarget.value = s;
+        }
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) emit('expired');
+        else record('Не удалось выполнить действие с исследованием.', true);
+    }
+}
+function action(s: ResearchStudy, cmd: string) {
+    void perform(s, cmd);
+}
+async function confirmRename() {
+    const target = renameTarget.value;
+    renameTarget.value = undefined;
+    if (!target) return;
+    const title = renameText.value.trim();
+    if (!title || title === target.title) return;
+    try {
+        const latest = await props.researchApi.get(target.id);
+        const data = cloneStudy(latest.data);
+        data.title = title;
+        const input: StudyInput = {
+            id: data.id, version: data.version, title: data.title, questions: data.questions,
+            policy: data.policy, extraFields: data.extraFields,
+            favorite: data.favorite, archived: data.archived,
+        };
+        await props.researchApi.save(target.id, input, latest.etag);
+        await reload();
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) emit('expired');
+        else record('Не удалось переименовать исследование.', true);
+    }
+}
+async function confirmDeleteStudy() {
+    const target = deleteTarget.value;
+    deleteTarget.value = undefined;
+    if (!target) return;
+    try {
+        const latest = await props.researchApi.get(target.id);
+        await props.researchApi.remove(target.id, latest.etag);
+        await removed(target.id);
+        await reload();
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) emit('expired');
+        else record('Не удалось удалить исследование.', true);
+    }
 }
 function openResult(id: string, run: string) {
     void router.push({ name: 'result', params: { id, run } });
@@ -422,7 +530,7 @@ const commands = computed<Command[]>(() => {
         favorite: s?.favorite,
         archived: s?.archived,
         successfulRun: s ? !!s.latestSuccessfulRunId : undefined,
-        editable: s ? editable(s.key.id) : undefined,
+        editable: s ? editable(s.id) : undefined,
     }).map(a => ({
         group: a.group,
         label: a.label,
@@ -436,7 +544,7 @@ const commands = computed<Command[]>(() => {
         { group: 'Файл', label: 'Все исследования', icon: 'list', shortcut: 'Alt+Digit1', execute: () => filter('Все') },
         { group: 'Файл', label: 'Личный кабинет', icon: 'user', execute: () => router.push('/account') },
         { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty,
-            reason: !e?.dirty ? 'Нет несохранённых изменений' : undefined, execute: () => e?.flush() },
+            reason: !e?.dirty ? 'Нет несохранённых изменений' : undefined, execute: () => { void e?.flush(); } },
         { group: 'Файл', label: 'Выйти', disabled: props.busy, reason: props.busy ? 'Дождитесь завершения действия' : undefined, execute: () => emit('logout') },
         ...research,
         { group: 'Вид', label: 'Проводник', shortcut: 'Ctrl+B', execute: () => toggle('left') },
@@ -445,9 +553,9 @@ const commands = computed<Command[]>(() => {
         { group: 'Вид', label: 'Настройки', shortcut: 'Ctrl+Comma', execute: () => settingsOpen.value = true },
         ...['Компактно', 'Комфортно', 'Увеличено'].map((label, i) => ({ group: 'Вид', label, submenu: 'Плотность', execute: () => layout.value.density = i as 0 | 1 | 2 })),
         { group: 'Исследование', label: 'Запустить исследование', icon: 'play', tool: 'Запуск', shortcut: 'Ctrl+Enter',
-            disabled: !e?.runs || e.runs.unavailable,
-            reason: !e?.schema ? 'Откройте исследование' : e?.runs?.unavailable ? 'Запуск сейчас недоступен' : undefined,
-            execute: () => { e?.section('launch'); e?.runs?.start(); } },
+            disabled: !e || !e.canRun,
+            reason: !e ? 'Откройте исследование' : !e.canRun ? 'Запуск сейчас недоступен' : undefined,
+            execute: () => { e?.section('launch'); void e?.startRun(); } },
         { group: 'Данные', label: 'Библиотека', icon: 'library', tool: 'Библиотека', shortcut: 'Ctrl+Alt+L', execute: () => router.push('/library') },
         { group: 'Инструменты', label: 'Обновить список', icon: 'refresh-cw', execute: () => { void changedCatalog(); void library.value?.refresh(); } },
         { group: 'Инструменты', label: 'Поиск команды', icon: 'search', tool: 'Команды', shortcut: 'Ctrl+K', execute: () => bar.value?.open() },
@@ -496,7 +604,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
             <div v-if="drawer" class="shade" @click="drawer = ''"></div>
             <Panel v-show="!maximized && (narrow ? drawer === 'left' : layout.left)" title="Проводник" side="left"
                 :style="{ width: layout.width + 'px' }" @close="toggle('left')">
-                <Explorer :api="api" @inspect="inspect" @search="findMaterial" @error="record('Материал недоступен',true)" :studies="studies" :materials="materials" :selected="item?.key.id" :editable="editable"
+                <Explorer :api="api" @inspect="inspect" @search="findMaterial" @error="record('Материал недоступен',true)" :studies="studies" :materials="materials" :selected="item?.id" :editable="editable"
                     @action="action" @source="openSource" @filter="filter" />
             </Panel>
             <Grip v-if="!maximized && !narrow && layout.left" label="Проводник" :size="layout.width"
@@ -570,15 +678,18 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                     <section v-for="t in tabViews" v-show="isTabVisible(t)" :key="t.uid" :data-tab-uid="t.uid"
                         class="pane" :class="{ 'pane-current': t.pane === activePane }" :style="panePlacement(t.pane)"
                         :aria-label="title(t)" @pointerdown="focusPane(t.pane)" @focusin="focusPane(t.pane)">
-                        <Home v-if="t.kind === 'home'" :ref="el => home = el as InstanceType<typeof Home>" :api="api"
-                            :list="studies" :materials="materials" :selected="selected" :editable="editable" :reload="changedCatalog" @removed="removed"
-                            @select="selected = $event.key.id" @expired="emit('expired')" @event="record($event,true,t.uid)" />
-                        <Editor v-else-if="['form','editor'].includes(t.kind)"
+                        <ResearchCatalog v-if="t.kind === 'home'" :ref="el => home = el as InstanceType<typeof ResearchCatalog>"
+                            :api="researchApi" :list="studies" :selected="selected" :editable="editable" :reload="changedCatalog"
+                            @select="selected = $event.id" @removed="removed" @open="id => router.push('/research/' + id)"
+                            @expired="emit('expired')" @event="record($event, true, t.uid)" />
+                        <ResearchStart v-else-if="t.kind === 'form'" :api="researchApi" :demo="demo"
+                            @created="saved(t, $event)" @expired="emit('expired')" />
+                        <Editor v-else-if="t.kind === 'editor'"
                             :ref="el => { if (el) editors.set(t.uid, el as InstanceType<typeof Editor>); else editors.delete(t.uid) }"
-                            :api="api" :demo="demo" :id="t.id" :uid="t.uid" :active="current?.uid === t.uid" :run="t.run"
-                            @expired="emit('expired')" @saved="saved(t,$event); reload()" @refresh="reload"
-                            @map="router.push('/map/' + t.id)" @report="openResult(t.id,$event)" @document="openSource" @inspect="inspect" @search="findMaterial"
-                            @event="(text, error) => activity(t,text,error)" />
+                            :api="researchApi" :demo="demo" :id="t.id" :uid="t.uid" :active="current?.uid === t.uid" :run="t.run"
+                            @expired="emit('expired')" @refresh="changedCatalog"
+                            @report="openResult(t.id, $event)" @open="id => router.push('/research/' + id)"
+                            @event="(text, error) => activity(t, text, error)" />
                         <Library v-else-if="t.kind === 'library'" :ref="el => library = el as InstanceType<typeof Library>"
                             :api="api" :demo="demo" @expired="emit('expired')" @refresh="reload" @document="openSource" />
                         <Account v-else-if="t.kind === 'account'"
@@ -586,9 +697,11 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             :api="api" :capabilities="capabilities"
                             :demo="demo" :active="isTabVisible(t)" @expired="emit('expired')"
                             @material="findMaterial" @research="openAccountResearch" />
-                        <GeoMap v-else-if="t.kind === 'map' && study(t.id)" :api="api" :refs="study(t.id)!.materials"
-                            @select="features.set(t.uid,$event)" />
-                        <Reader v-else-if="['document','result'].includes(t.kind) || (demo && t.kind === 'report')" :api="api"
+                        <ResearchMapPage v-else-if="t.kind === 'map'" :api="researchApi" :id="t.id"
+                            @expired="emit('expired')" />
+                        <ResearchReport v-else-if="t.kind === 'result'" :api="researchApi" :research-id="t.id"
+                            :run-id="t.run" @expired="emit('expired')" />
+                        <Reader v-else-if="['document', 'report'].includes(t.kind)" :api="api"
                             :source="t.kind === 'document' ? { id: t.id, version: t.version } : undefined"
                             :geo="materials.some(m => m.key.id === t.id && m.kind === 'geojson')"
                             :run="t.kind === 'report' ? 'demo-run' : t.run" @expired="emit('expired')" @event="record($event,true,t.uid)" />
@@ -608,8 +721,8 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             <template v-if="diagnostic === 'Запуски'">
                                 <small v-if="!runs.length">Нет запусков для выбранного объекта</small>
                                 <div v-for="r in runs" :key="r.id" class="line">
-                                    <time>{{ dateLabel(r.createdAt) }}</time><span>{{ states[r.state] }}</span>
-                                    <button v-if="item && r.state === 'succeeded'" @click="openResult(item.key.id, r.id)">Открыть отчёт</button>
+                                    <time>{{ dateLabel(r.createdAt) }}</time><span>{{ runStateLabels[r.state] }}</span>
+                                    <button v-if="item && r.state === 'succeeded'" @click="openResult(item.id, r.id + ':' + r.version)">Открыть отчёт</button>
                                 </div>
                             </template>
                             <template v-else>
@@ -644,6 +757,28 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                 {{ c.label }} <kbd>{{ shortcutLabel(c.shortcut) }}</kbd>
             </div>
             <p>Сочетания Alt + [ и Alt + ] меняют порядок вкладок в фокусе. Alt + M переносит активную вкладку в другое окно. Для сравнения откройте две вкладки и выберите «Разделить редактор».</p>
+        </n-modal>
+        <n-modal :show="!!renameTarget" preset="card" title="Переименовать исследование"
+            style="width:min(460px,95vw)" @update:show="value => { if (!value) renameTarget = undefined; }">
+            <div v-if="renameTarget" class="stack">
+                <input v-model="renameText" aria-label="Новое название исследования" placeholder="Название"
+                    @keydown.enter="confirmRename" />
+                <div class="actions">
+                    <button type="button" class="small-btn small-btn--primary" @click="confirmRename">Сохранить</button>
+                    <button type="button" class="small-btn" @click="renameTarget = undefined">Отмена</button>
+                </div>
+            </div>
+        </n-modal>
+        <n-modal :show="!!deleteTarget" preset="card" title="Удалить исследование?"
+            style="width:min(460px,95vw)" @update:show="value => { if (!value) deleteTarget = undefined; }">
+            <div v-if="deleteTarget" class="stack">
+                <p><strong>{{ deleteTarget.title || 'Без названия' }}</strong></p>
+                <p>Удалить исследование вместе с вопросами, запусками и отчётами? Материалы останутся в библиотеке.</p>
+                <div class="actions">
+                    <button type="button" class="small-btn small-btn--danger" @click="confirmDeleteStudy">Удалить</button>
+                    <button type="button" class="small-btn" @click="deleteTarget = undefined">Отмена</button>
+                </div>
+            </div>
         </n-modal>
         <SettingsDialog v-model:show="settingsOpen" @reset-layout="resetWorkspace" />
     </div>

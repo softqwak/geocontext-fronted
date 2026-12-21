@@ -1,46 +1,41 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import type { GeoContextApi } from '../api/api.ts';
-import { supportedField, type FormDefinition, dateLabel, indexLabels, type Material, type Research, type VersionRef } from '../api/contract.ts';
+import { dateLabel, indexLabels, type Material, type VersionRef } from '../api/contract.ts';
+import { agentOf, materialKindLabels, rightLabels, type ResearchStudy } from '../api/research-model.ts';
 import CopyableId from '../shared/CopyableId.vue';
+import AuthorChip from '../modules/research/AuthorChip.vue';
+import PolicyBadge from '../modules/research/PolicyBadge.vue';
 
-const props = defineProps<{ api: GeoContextApi; item?: Research; source?: VersionRef; studies: Research[];
-    attributes?: Record<string, unknown>; run?: string }>();
+const props = defineProps<{
+    api: GeoContextApi;
+    item?: ResearchStudy;
+    source?: VersionRef;
+    studies: ResearchStudy[];
+    attributes?: Record<string, unknown>;
+    run?: string;
+}>();
 const emit = defineEmits<{ source: [key: VersionRef]; event: [text: string, error: boolean] }>();
-const fields = shallowRef<FormDefinition['fields']>([]);
-const form = shallowRef<FormDefinition>();
-function display(field: FormDefinition['fields'][number]) {
-    const value = props.item?.values[field.id];
-    const supported = supportedField(field);
-    if (supported?.kind === 'select') return supported.options.find(o => o.value === value)?.label ?? value ?? 'Не задано';
-    if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
-    return value === null || value === undefined || value === '' ? 'Не задано' : value;
-}
+
 const versions = shallowRef<Material[]>([]);
-const names = shallowRef<string[]>([]);
 const selectedMaterial = computed(() => props.source
     ? versions.value.find(m => m.key.version === props.source?.version) : undefined);
-const usingStudies = computed(() => props.source
-    ? props.studies.filter(s => s.materials.some(k => k.id === props.source!.id)).length : 0);
-watch(() => [props.item, props.source] as const, async ([item, source], _, cleanup) => {
+const usingStudies = computed(() => {
+    const source = props.source;
+    if (!source) return [];
+    return props.studies.filter(study => study.questions.some(question => question.materials.some(material => material.id === source.id)));
+});
+const studyMaterials = computed(() => props.item
+    ? props.item.questions.flatMap(question => question.materials) : []);
+
+watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) => {
     let active = true;
     cleanup(() => { active = false; });
-    form.value = undefined;
-    fields.value = [];
     versions.value = [];
-    names.value = [];
     try {
         if (source) {
             const result = await props.api.versions(source.id);
             if (active) versions.value = result;
-        } else if (item) {
-            const definition = await props.api.form(item.form);
-            const list = await Promise.all(item.materials.map(k => props.api.material(k)));
-            if (active) {
-                form.value = definition;
-                fields.value = definition.fields;
-                names.value = list.map(m => m.name);
-            }
         }
     } catch { if (active) emit('event', 'Не удалось прочитать свойства', true); }
 }, { immediate: true });
@@ -73,52 +68,74 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                     <dt>Статус индексации</dt><dd>{{ indexLabels[selectedMaterial.indexStatus] }}</dd>
                     <dt>Создан</dt><dd>{{ dateLabel(selectedMaterial.createdAt) }}</dd>
                     <dt>Создан (ISO)</dt><dd><code class="identifier">{{ selectedMaterial.createdAt }}</code></dd>
-                    <dt>В исследованиях</dt><dd>{{ usingStudies }}</dd>
+                    <dt>В исследованиях</dt><dd>{{ usingStudies.length }}</dd>
                 </dl>
             </details>
             <details open>
                 <summary>В исследованиях</summary>
-                <router-link v-for="s in studies.filter(s => s.materials.some(k => k.id === source?.id && k.version === source.version))"
-                    :key="s.key.id" :to="'/research/' + s.key.id">{{ s.title }}</router-link>
+                <router-link v-for="study in usingStudies" :key="study.id" :to="'/research/' + study.id">{{ study.title }}</router-link>
+                <small v-if="!usingStudies.length">Материал пока не привязан к вопросам.</small>
             </details>
         </template>
         <template v-else-if="item">
             <details open>
                 <summary>Основные</summary>
                 <dl>
-                    <dt>Название</dt><dd><strong>{{ item.title }}</strong></dd>
-                    <dt>Версия</dt><dd>{{ item.key.version }}</dd>
+                    <dt>Название</dt><dd><strong>{{ item.title || 'Без названия' }}</strong></dd>
+                    <dt>Версия</dt><dd>{{ item.version }}</dd>
                     <dt>Изменено</dt><dd>{{ dateLabel(item.updatedAt) }}</dd>
+                    <dt>Владелец</dt><dd>{{ item.owner.name }}</dd>
+                    <dt>Доступ</dt><dd>{{ item.owned ? 'Собственное' : 'Контрагент' }}</dd>
+                    <dt>Архив</dt><dd>{{ item.archived ? 'Да' : 'Нет' }}</dd>
                 </dl>
             </details>
             <details open>
-                <summary>Атрибуты</summary>
-                <dl><template v-for="f in fields.filter(f => f.id !== 'name')" :key="f.id">
-                    <dt>{{ f.label }}</dt><dd>{{ display(f) }}</dd>
-                </template></dl>
+                <summary>Авторы и политика</summary>
+                <div class="stack">
+                    <div class="actions">
+                        <span v-if="!item.authors.length" class="draft-author">Черновик без подписи</span>
+                        <AuthorChip v-for="authorItem in item.authors" :key="authorItem.did" :agent="agentOf(authorItem)"
+                            :role="authorItem.role" :signature="item.signatures.find(s => s.signerDid === authorItem.did)"
+                            compact />
+                    </div>
+                    <PolicyBadge :policy="item.policy" :rights="item.rights" :status="item.status" compact />
+                    <dl>
+                        <template v-for="right in rightLabels" :key="right.key">
+                            <dt>{{ right.label }}</dt><dd>{{ item.policy.permissions[right.key] ? 'Да' : 'Нет' }}</dd>
+                        </template>
+                        <template v-for="(value, key) in item.policy.permissions" :key="key">
+                            <template v-if="!['view', 'use', 'derive', 'supplement'].includes(String(key))">
+                                <dt>{{ key }}</dt><dd>{{ value ? 'Да' : 'Нет' }}</dd>
+                            </template>
+                        </template>
+                    </dl>
+                    <small>Действующие права: basis={{ item.rights.basis }}, supplement={{ !!item.rights.permissions.supplement }}</small>
+                </div>
             </details>
             <details open>
-                <summary>Материалы: {{ item.materials.length }}</summary>
-                <button v-for="(k,i) in item.materials" :key="k.id" @click="emit('source', k)">
-                    {{ names[i] ?? k.id }}, ред. {{ k.version }}
-                </button>
+                <summary>Вопросы: {{ item.questions.length }}</summary>
+                <div v-for="(question, index) in item.questions" :key="question.id" class="inspector-question">
+                    {{ index + 1 }}. {{ question.text || 'Вопрос без текста' }} ({{ question.materials.length }} матер.)
+                </div>
+            </details>
+            <details open>
+                <summary>Материалы вопросов: {{ studyMaterials.length }}</summary>
+                <small v-if="!studyMaterials.length">Материалов нет.</small>
+                <div v-for="material in studyMaterials" :key="material.id + ':' + material.version" class="file-line">
+                    <span class="node">{{ material.name }}, ред. {{ material.version }} ({{ materialKindLabels[material.kind] }})</span>
+                </div>
             </details>
             <details open>
                 <summary>Технические сведения</summary>
                 <dl>
-                    <dt>ID</dt><dd><CopyableId :value="item.key.id" label="ID исследования" /></dd>
-                    <dt>Версия</dt><dd>{{ item.key.version }}</dd>
-                    <template v-if="form?.title">
-                        <dt>Форма</dt><dd>{{ form.title }}</dd>
-                    </template>
-                    <dt>ID формы</dt><dd><CopyableId :value="item.form.id" label="ID формы" /></dd>
-                    <dt>Версия формы</dt><dd>{{ item.form.version }}</dd>
-                    <template v-if="form">
-                        <dt>ID схемы</dt><dd><CopyableId :value="form.schemaId" label="ID схемы" /></dd>
-                        <dt>Версия схемы</dt><dd>{{ form.schemaVersion }}</dd>
-                        <dt>Версия формата</dt><dd>{{ form.formatVersion }}</dd>
-                    </template>
-                    <dt>Изменено</dt><dd>{{ dateLabel(item.updatedAt) }}</dd>
+                    <dt>ID</dt><dd><CopyableId :value="item.id" label="ID исследования" /></dd>
+                    <dt>Версия</dt><dd>{{ item.version }}</dd>
+                    <dt>Статус</dt><dd>{{ item.status }}</dd>
+                    <dt>ETag</dt><dd><code class="identifier">{{ item.etag ?? 'нет' }}</code></dd>
+                    <dt>editorDid</dt><dd><code class="identifier">{{ item.editorDid ?? 'нет' }}</code></dd>
+                    <dt>previous</dt><dd>{{ item.previous ? item.previous.id + ':' + item.previous.version : 'нет' }}</dd>
+                    <dt>derivedFrom</dt><dd>{{ item.derivedFrom ? item.derivedFrom.id + ':' + item.derivedFrom.version : 'нет' }}</dd>
+                    <dt>Происхождение</dt><dd>{{ item.origin.kind }}<template v-if="item.origin.source">: {{ item.origin.source.title }} ({{ item.origin.source.id }}, версия {{ item.origin.source.version }})</template></dd>
                     <dt>Изменено (ISO)</dt><dd><code class="identifier">{{ item.updatedAt }}</code></dd>
                     <template v-if="run">
                         <dt>Текущий запуск</dt><dd><CopyableId :value="run" label="ID текущего запуска" /></dd>
@@ -126,7 +143,15 @@ watch(() => [props.item, props.source] as const, async ([item, source], _, clean
                     <template v-if="item.latestSuccessfulRunId">
                         <dt>Последний успешный запуск</dt><dd><CopyableId :value="item.latestSuccessfulRunId" label="ID успешного запуска" /></dd>
                     </template>
-                    <dt>Материалов</dt><dd>{{ item.materials.length }}</dd>
+                    <dt>Владелец DID</dt><dd><code class="identifier">{{ item.owner.did }}</code></dd>
+                </dl>
+            </details>
+            <details v-if="item.extraSchema?.length">
+                <summary>Дополнительные поля</summary>
+                <dl>
+                    <template v-for="field in item.extraSchema" :key="field.id">
+                        <dt>{{ field.label }}</dt><dd>{{ item.extraFields?.[field.id] ?? 'Не задано' }}</dd>
+                    </template>
                 </dl>
             </details>
         </template>

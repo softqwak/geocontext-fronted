@@ -48,14 +48,16 @@ export class ApiError extends Error {
     readonly status: number;
     readonly code: string;
     readonly correlationId?: string;
-    readonly fieldErrors?: Record<string, string[]>;
+    readonly detail?: string;
+    readonly fieldErrors?: Record<string, string[] | string>;
 
-    constructor(status: number, code: string, correlationId?: string, fieldErrors?: Record<string, string[]>) {
+    constructor(status: number, code: string, correlationId?: string, fieldErrors?: Record<string, string[] | string>, detail?: string) {
         super(code);
         this.status = status;
         this.code = code;
         this.correlationId = correlationId;
         this.fieldErrors = fieldErrors;
+        this.detail = detail;
     }
 }
 

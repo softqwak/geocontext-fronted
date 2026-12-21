@@ -1,30 +1,47 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { Material, Research, VersionRef } from '../api/contract.ts';
+import type { Material, VersionRef } from '../api/contract.ts';
 import type { GeoContextApi } from '../api/api.ts';
+import type { ResearchStudy } from '../api/research-model.ts';
 import MaterialActions from '../modules/library/MaterialActions.vue';
 import Actions from '../shared/Actions.vue';
 import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
 
-const props = defineProps<{ api: GeoContextApi; studies: Research[]; materials: Material[]; selected?: string;
-    editable?: (id: string) => boolean }>();
-const emit = defineEmits<{ action: [item: Research, cmd: string]; source: [key: VersionRef]; filter: [value: string]; inspect: [key: VersionRef]; search: [key: VersionRef]; error: [] }>();
+const props = defineProps<{
+    api: GeoContextApi;
+    studies: ResearchStudy[];
+    materials: Material[];
+    selected?: string;
+    editable?: (id: string) => boolean;
+}>();
+const emit = defineEmits<{
+    action: [item: ResearchStudy, cmd: string];
+    source: [key: VersionRef];
+    filter: [value: string];
+    inspect: [key: VersionRef];
+    search: [key: VersionRef];
+    error: [];
+}>();
 const query = ref('');
 const match = (text: string) => text.toLowerCase().includes(query.value.toLowerCase());
+const studyMaterials = (study: ResearchStudy) => study.questions.flatMap(question => question.materials);
+const materialsText = (study: ResearchStudy) => studyMaterials(study).map(material => material.name).join(' ');
 const groups = computed(() => ['Исследования', 'Избранное', 'Архив'].map(label => ({
-    label, rows: props.studies.filter(s => s.archived === (label === 'Архив') && (label !== 'Избранное' || s.favorite)
-        && (match(s.title) || s.materials.some(k => match(name(k))))),
+    label,
+    rows: props.studies.filter(study => study.archived === (label === 'Архив')
+        && (label !== 'Избранное' || study.favorite)
+        && (match(study.title) || study.questions.some(question => match(question.text)) || match(materialsText(study)))),
 })));
 const name = (key: VersionRef) => props.materials.find(m => m.key.id === key.id)?.name ?? key.id;
 const menus = new Map<string, InstanceType<typeof Actions>>();
 const menuIds: ResearchActionId[] = ['open', 'properties', 'map', 'runs', 'report', 'rename', 'duplicate',
     'favorite', 'archive', 'materials', 'export', 'delete'];
-function menu(study: Research) {
+function menu(study: ResearchStudy) {
     return resolveResearchActions(menuIds, {
         favorite: study.favorite,
         archived: study.archived,
         successfulRun: !!study.latestSuccessfulRunId,
-        editable: props.editable ? props.editable(study.key.id) : undefined,
+        editable: props.editable ? props.editable(study.id) : undefined,
     }).map(action => ({
         key: action.command,
         label: action.label,
@@ -45,28 +62,33 @@ function menu(study: Research) {
                     {{ group.label }}<span class="count">{{ group.rows.length }}</span>
                 </button>
             </summary>
-            <details v-for="s in group.rows" :key="s.key.id" :open="s.key.id === selected || !!query">
-                <summary class="tree-depth-1" :class="{ chosen: s.key.id === selected }"
-                    @contextmenu.prevent="menus.get(group.label + s.key.id)?.open($event)">
-                    <button class="node" :title="s.title" @click="emit('action', s, 'Открыть')">{{ s.title }}</button>
-                    <Actions :ref="el => { if (el) menus.set(group.label + s.key.id, el as InstanceType<typeof Actions>); else menus.delete(group.label + s.key.id) }"
-                        :items="menu(s)" :label="s.title" @select="emit('action', s, $event)" />
+            <details v-for="study in group.rows" :key="study.id" :open="study.id === selected || !!query">
+                <summary class="tree-depth-1" :class="{ chosen: study.id === selected }"
+                    @contextmenu.prevent="menus.get(group.label + study.id)?.open($event)">
+                    <button class="node" :title="study.title || 'Без названия'"
+                        @click="emit('action', study, 'Открыть')">{{ study.title || 'Без названия' }}</button>
+                    <Actions :ref="el => { if (el) menus.set(group.label + study.id, el as InstanceType<typeof Actions>); else menus.delete(group.label + study.id) }"
+                        :items="menu(study)" :label="study.title" @select="emit('action', study, $event)" />
                 </summary>
-                <button class="tree-depth-2" @click="emit('action', s, 'Открыть')">Задача</button>
+                <button class="tree-depth-2" @click="emit('action', study, 'Открыть')">
+                    Вопросы<span class="count">{{ study.questions.length }}</span>
+                </button>
                 <details :open="!!query">
                     <summary class="tree-depth-2">
-                        <button title="Материалы" @click="emit('action', s, 'Материалы')">
-                            Материалы<span class="count">{{ s.materials.length }}</span>
+                        <button title="Материалы" @click="emit('action', study, 'Материалы')">
+                            Материалы<span class="count">{{ studyMaterials(study).length }}</span>
                         </button>
                     </summary>
-                    <MaterialActions v-for="k in s.materials" :key="k.id" :level="3" :api="api" :source="k"
-                        :label="name(k) + ', ред. ' + k.version"
-                        @open="emit('source',$event)" @version="emit('source',$event)" @inspect="emit('inspect',$event)"
-                        @search="emit('search',$event)" @error="emit('error')" />
+                    <button v-for="material in studyMaterials(study)"
+                        :key="study.id + ':' + material.id + ':' + material.version" class="file-line tree-depth-3"
+                        :title="material.name + ', ред. ' + material.version"
+                        @click="emit('action', study, 'Открыть')">
+                        <span class="node">{{ material.name }}, ред. {{ material.version }}</span>
+                    </button>
                 </details>
-                <button class="tree-depth-2" @click="emit('action', s, 'Карта')">Карта</button>
-                <button class="tree-depth-2" @click="emit('action', s, 'История запусков')">Запуски</button>
-                <button v-if="s.latestSuccessfulRunId" class="tree-depth-2" @click="emit('action', s, 'Отчёт')">Последний отчёт</button>
+                <button class="tree-depth-2" @click="emit('action', study, 'Карта')">Карта</button>
+                <button class="tree-depth-2" @click="emit('action', study, 'История запусков')">Запуски</button>
+                <button v-if="study.latestSuccessfulRunId" class="tree-depth-2" @click="emit('action', study, 'Отчёт')">Последний отчёт</button>
             </details>
         </details>
         <details :open="!!query">

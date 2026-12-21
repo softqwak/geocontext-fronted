@@ -1,8 +1,10 @@
 import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { createHttpApi } from '../api/api.ts';
+import { createHttpResearchApi } from '../api/research-http.ts';
 import App from './App.vue';
 import '../shared/style.css';
+import '../shared/research.css';
 
 const router = createRouter({
     history: createWebHistory(),
@@ -23,7 +25,10 @@ const router = createRouter({
 
 async function start() {
     const api = __DEMO__ ? (await import('../mocks/demo-api.ts')).createDemoApi() : createHttpApi();
-    const app = createApp(App, { api, demo: __DEMO__ }).use(router);
+    const researchApi = __DEMO__
+        ? (await import('../mocks/research-demo.ts')).createDemoResearchApi(api)
+        : createHttpResearchApi();
+    const app = createApp(App, { api, researchApi, demo: __DEMO__ }).use(router);
     await router.isReady();
     app.mount('#app');
 }

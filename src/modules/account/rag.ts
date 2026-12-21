@@ -200,13 +200,14 @@ function formFieldForKey(key: string): RagField | null {
     return null;
 }
 
-export function mapServerRagFieldErrors(fieldErrors?: Record<string, string[]>): RagFormErrors {
+export function mapServerRagFieldErrors(fieldErrors?: Record<string, string[] | string>): RagFormErrors {
     const errors: RagFormErrors = {};
     if (!fieldErrors) return errors;
     for (const [key, messages] of Object.entries(fieldErrors)) {
         const field = formFieldForKey(key);
-        if (!field || !Array.isArray(messages)) continue;
-        const text = messages
+        if (!field) continue;
+        const list = Array.isArray(messages) ? messages : [messages];
+        const text = list
             .filter(message => typeof message === 'string')
             .map(message => message.trim())
             .filter(Boolean)
