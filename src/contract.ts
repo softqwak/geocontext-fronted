@@ -82,7 +82,7 @@ export function isForm(value: unknown): value is FormDefinition {
 
 export function isReport(value: unknown): value is ReportDefinition {
     return isSchema(value) && typeof value.runId === 'string' && Array.isArray(value.sources)
-        && value.sources.every(source => isRecord(source) && typeof source.id === 'string' && isVersion(source.version))
+        && value.sources.every(isKey)
         && Array.isArray(value.blocks) && hasUniqueIds(value.blocks, block => typeof block.title === 'string');
 }
 
@@ -90,4 +90,90 @@ export function isSession(value: unknown): value is Session {
     return isRecord(value) && isRecord(value.agent)
         && typeof value.agent.id === 'string' && typeof value.agent.name === 'string'
         && typeof value.expiresAt === 'string' && Number.isFinite(Date.parse(value.expiresAt));
+}
+export type Content = {
+    title: string;
+    form: VersionRef;
+    values: Record<string, FieldValue>;
+    materials: VersionRef[];
+    favorite: boolean;
+    archived: boolean;
+};
+export type Research = Content & { key: VersionRef; updatedAt: string; latestSuccessfulRunId: string | null };
+export type Snapshot = { data: Research; etag: string };
+export type Material = {
+    key: VersionRef; name: string; createdAt: string; kind: 'document' | 'geojson';
+    mediaType: string; indexStatus: keyof typeof indexLabels;
+};
+export const indexLabels = {
+    pending: 'Ожидает', queued: 'В очереди', ingesting: 'Обработка',
+    indexed: 'В индексе', error: 'Ошибка', excluded: 'Вне индекса',
+};
+export type Hit = { material: Material; excerpt: string };
+export type Mode = 'fulltext' | 'semantic';
+export const states = {
+    queued: 'В очереди', searching: 'Поиск', awaiting_confirmation: 'Выбор источников',
+    running: 'В работе', succeeded: 'Готово', failed: 'Ошибка',
+};
+export type RunSummary = { id: string; state: keyof typeof states; createdAt: string };
+
+export function content({ title, form, values, materials, favorite, archived }: Content): Content {
+    return { title, form, values, materials, favorite, archived };
+}
+
+function validId(id: unknown) {
+    return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(id);
+}
+
+export function isKey(x: unknown): x is VersionRef {
+    return isRecord(x) && validId(x.id) && isVersion(x.version);
+}
+
+export function isResearch(x: unknown): x is Research {
+    return isRecord(x) && isKey(x.key) && typeof x.title === 'string' && isKey(x.form)
+        && typeof x.updatedAt === 'string' && typeof x.favorite === 'boolean' && typeof x.archived === 'boolean'
+        && (x.latestSuccessfulRunId === null || validId(x.latestSuccessfulRunId))
+        && Array.isArray(x.materials) && x.materials.every(isKey) && isRecord(x.values)
+        && Object.entries(x.values).every(([k,v]) => validId(k) && (v === null || ['string','number','boolean'].includes(typeof v)));
+}
+
+export function isMaterial(x: unknown): x is Material {
+    return isRecord(x) && isKey(x.key) && typeof x.name === 'string' && typeof x.createdAt === 'string'
+        && typeof x.mediaType === 'string' && (x.kind === 'document' || x.kind === 'geojson')
+        && typeof x.indexStatus === 'string' && Object.hasOwn(indexLabels, x.indexStatus);
+}
+
+export function isHit(x: unknown): x is Hit {
+    return isRecord(x) && isMaterial(x.material) && typeof x.excerpt === 'string';
+}
+
+export function isRun(x: unknown): x is RunSummary {
+    return isRecord(x) && validId(x.id) && typeof x.createdAt === 'string'
+        && typeof x.state === 'string' && Object.hasOwn(states, x.state);
+}
+
+export function dateLabel(iso: string) {
+    return new Date(iso).toLocaleString('ru', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export type Run = RunSummary & {
+    research: VersionRef;
+    updatedAt: string;
+    selectedSources: VersionRef[];
+    suggestedSources: VersionRef[];
+    confirmedSources: VersionRef[];
+    failure?: { code: string; status: number; title: string };
+};
+
+export function same(a: VersionRef, b: VersionRef) {
+    return a.id === b.id && a.version === b.version;
+}
+
+export function isStatus(x: unknown): x is Run {
+    return isRecord(x) && isKey(x.research) && typeof x.updatedAt === 'string'
+        && [x.selectedSources, x.suggestedSources, x.confirmedSources].every(a => Array.isArray(a) && a.every(isKey)) && isRun(x);
+}
+
+export function finished(state: Run['state']) {
+    return state === 'failed' || state === 'succeeded';
 }

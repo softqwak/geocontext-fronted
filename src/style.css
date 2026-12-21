@@ -71,3 +71,45 @@ summary { cursor: pointer; margin-top: 8px; color: var(--green); }
     .topbar { min-height: 58px; }
     .content { padding-top: 24px; }
 }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.stack small, .headings { color: var(--muted); }
+.meta { display: block; margin-top: 5px; font-size: .82rem; }
+.study-title { font-size: 1rem; text-decoration: none; font-weight: 650; }
+.study-title:hover { text-decoration: underline; }
+.rows, .cards .study { background: white; border: 1px solid var(--line); border-radius: 12px; }
+.study { display: grid; gap: 14px; align-items: center; justify-items: start; padding: 18px; }
+.rows .study { grid-template-columns: minmax(0,1fr) 100px 150px auto; }
+.rows .study + .study { border-top: 1px solid var(--line); }
+.rows .headings { font-size: .85rem; padding-block: 12px; }
+.headings span:last-child { width: 52px; }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(100%,265px),1fr)); }
+.cards .study { grid-template-columns: 1fr auto; grid-template-rows: 1fr auto; align-items: start; }
+.cards .study .n-button { grid-area: 1 / 2; }
+.cards .study small { align-self: center; }
+.switch { display: flex; padding: 3px; background: #e3ebe6; border-radius: 9px; }
+.switch button { font: inherit; background: none; color: var(--muted); padding: 6px 11px; border: 0; border-radius: 6px; cursor: pointer; }
+.switch [aria-pressed=true] { background: white; color: var(--green); box-shadow: 0 1px 3px #15362620; }
+.stack select, .stack input:not([type=file]):not(.n-input__input-el):not(.n-base-selection-input__input) {
+    padding: 9px; background: white; color: inherit; border: 1px solid #becdc4; border-radius: 8px; font: inherit; max-width: 100%;
+}
+.stack input[type=search] { flex: 1 1 230px; }
+.material { border-top: 1px solid var(--line); padding-top: 16px; }
+.selected { padding: 14px; background: #eef7f1; border-radius: 8px; }
+.upload { position: relative; overflow: hidden; cursor: pointer; padding: 7px 12px; }
+.upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.upload:focus-within { outline: 2px solid var(--green); }
+.save { color: var(--green); font-weight: 600; }
+@media (max-width: 940px) {
+    .rows .study { grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 12px; }
+    .rows .study .n-button { grid-area: 1 / 2; justify-self: end; }
+    .rows .study small { font-size: .75rem; }
+    .rows .headings { display: none; }
+}
+
+.geo { width: 100%; background: #edf1f0; border-radius: 10px; cursor: grab; touch-action: none; }
+.geo:active { cursor: grabbing; }
+.geo g[role=button] { cursor: pointer; }
+.original { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
+#map, #launch, #history, #report { scroll-margin-top: 85px; }
+.stack input[type=checkbox] { accent-color: var(--green); }
+#history .actions { border-top: 1px solid var(--line); padding-top: 10px; }

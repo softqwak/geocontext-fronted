@@ -1,11 +1,28 @@
-import { isForm, isRecord, isReport, isSession } from './contract.ts';
-import type { FormDefinition, ReportDefinition, Session } from './contract.ts';
+import { isStatus, type Run, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession } from './contract.ts';
+import type { Content, Snapshot, Research, Hit, Mode, Material, RunSummary, VersionRef, FormDefinition, ReportDefinition, Session } from './contract.ts';
 
 export interface GeoContextApi {
     session(): Promise<Session | null>;
     signIn(): Promise<Session | void>;
     signOut(): Promise<void>;
-    form(): Promise<FormDefinition>;
+    form(key?: VersionRef): Promise<FormDefinition>;
+    researches(archived: boolean): Promise<Research[]>;
+    get(id: string): Promise<Snapshot>;
+    create(body: Content, key: string): Promise<Snapshot>;
+    update(id: string, body: Content, etag: string): Promise<Snapshot>;
+    duplicate(source: VersionRef, key: string): Promise<Snapshot>;
+    remove(id: string, etag: string): Promise<void>;
+    history(id: string): Promise<RunSummary[]>;
+    materials(): Promise<Material[]>;
+    versions(id: string): Promise<Material[]>;
+    search(query: string, mode: Mode): Promise<Hit[]>;
+    upload(file: File, key: string, previous?: VersionRef): Promise<Material>;
+    material(ref: VersionRef): Promise<Material>;
+    original(ref: VersionRef): Promise<string>;
+    start(ref: VersionRef, key: string, simulateFailure?: boolean): Promise<Run>;
+    status(id: string): Promise<Run>;
+    decide(id: string, accepted: VersionRef[]): Promise<Run>;
+    exportRun(id: string, format: 'json' | 'geojson'): Promise<object>;
     report(runId: string): Promise<ReportDefinition>;
 }
 
@@ -40,12 +57,80 @@ export async function readJson<T>(response: Response, accepts: (value: unknown) 
 }
 
 export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(globalThis)): GeoContextApi {
-    const send = (path: string, method = 'GET') => request('/api/v1' + path, {
+    const send = (path: string, method = 'GET', body?: object, headers = {}, accept = 'application/json') => request('/api/v1' + path, {
         method, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
-        cache: 'no-store', headers: { Accept: 'application/json, application/problem+json' },
+        cache: 'no-store', body: body instanceof FormData ? body : JSON.stringify(body),
+        headers: { ...headers, ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), Accept: accept + ', application/problem+json' },
     });
 
+    async function snapshot(response: Response) {
+        const data = await readJson(response, isResearch);
+        const etag = response.headers.get('etag');
+        if (!etag) throw new ApiError(502, 'unsupported_response');
+        return { data, etag };
+    }
+
+    async function list<T>(load: (cursor?: string) => Promise<Response>, valid: (x: unknown) => x is T) {
+        const items: T[] = [];
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        do {
+            const page = await readJson(await load(cursor), (x): x is { items: T[]; nextCursor: string | null } =>
+                isRecord(x) && Array.isArray(x.items) && x.items.every(valid)
+                && (x.nextCursor === null || typeof x.nextCursor === 'string'));
+            items.push(...page.items);
+            cursor = page.nextCursor ?? undefined;
+            if (cursor === undefined) break;
+            if (seen.has(cursor)) throw new ApiError(502, 'unsupported_response');
+            seen.add(cursor);
+        } while (true);
+        return items;
+    }
+    const pages = (path: string, params = {}) => (cursor?: string) =>
+        send(path + '?' + new URLSearchParams(cursor === undefined ? params : { ...params, cursor }));
+    const research = (id: string) => '/researches/' + encodeURIComponent(id);
+    const run = (id: string) => '/runs/' + encodeURIComponent(id);
+    const material = ({ id, version }: VersionRef) => '/materials/' + encodeURIComponent(id) + '/' + version;
+    const keyed = (key: string) => ({ 'Idempotency-Key': key });
+
     return {
+        researches: archived => list(pages('/researches', { archived: String(archived) }), isResearch),
+        get: async id => snapshot(await send(research(id))),
+        create: async (body, key) => snapshot(await send('/researches', 'POST', body, keyed(key))),
+        update: async (id, body, etag) => snapshot(await send(research(id), 'PUT', body, { 'If-Match': etag })),
+        duplicate: async ({ id, version }, key) =>
+            snapshot(await send(research(id) + '/duplicate', 'POST', { version }, keyed(key))),
+        async remove(id, etag) {
+            const response = await send(research(id), 'DELETE', undefined, { 'If-Match': etag });
+            if (response.status !== 204) await readJson(response, (_): _ is never => false);
+        },
+        material: async ref => readJson(await send(material(ref)), isMaterial),
+        async original(ref) {
+            const response = await send(material(ref) + '/content', 'GET', undefined, {}, 'application/octet-stream');
+            if (!response.ok) await readJson(response, (_): _ is never => false);
+            return response.text();
+        },
+        start: async ({ id, version }, key) =>
+            readJson(await send(research(id) + '/runs', 'POST', { version }, keyed(key)), isStatus),
+        status: async id => readJson(await send(run(id)), isStatus),
+        decide: async (id, accepted) =>
+            readJson(await send(run(id) + '/source-decision', 'PUT', { accepted }), isStatus),
+        exportRun: async (id, format) => readJson(await send(run(id) + '/export?format=' + format,
+            'GET', undefined, {}, format === 'json' ? 'application/json' : 'application/geo+json'),
+            (x): x is object => isRecord(x) && (format === 'json' || (x.type === 'FeatureCollection' && Array.isArray(x.features)))),
+        history: id => list(pages(research(id) + '/runs'), isRun),
+        materials: () => list(pages('/materials'), isMaterial),
+        versions: id => list(pages('/materials/' + encodeURIComponent(id) + '/versions'), isMaterial),
+        search: (query, mode) => list(cursor => send('/materials/search', 'POST', { query, mode, cursor }), isHit),
+        async upload(file, key, previous) {
+            const body = new FormData();
+            body.append('file', file);
+            if (previous) {
+                body.append('previousId', previous.id);
+                body.append('previousVersion', String(previous.version));
+            }
+            return readJson(await send('/materials', 'POST', body, keyed(key)), isMaterial);
+        },
         async session() {
             const response = await send('/session');
             return response.status === 401 ? null : readJson(response, isSession);
@@ -59,8 +144,8 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
                 await readJson(response, (_): _ is never => false);
             }
         },
-        async form() {
-            return readJson(await send('/forms/research'), isForm);
+        async form(key) {
+            return readJson(await send(key ? '/forms/' + encodeURIComponent(key.id) + '/' + key.version : '/forms/research'), isForm);
         },
         async report(runId) {
             return readJson(await send('/runs/' + encodeURIComponent(runId) + '/report'), isReport);

@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { defineAsyncComponent, computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NConfigProvider, NDrawer, NDrawerContent, NTag, ruRU } from 'naive-ui';
 import type { GlobalThemeOverrides } from 'naive-ui';
 import { ApiError } from './api.ts';
 import type { GeoContextApi } from './api.ts';
-import type { FieldValue, FormDefinition, ReportDefinition, Session } from './contract.ts';
-import SchemaForm from './SchemaForm.vue';
-import SchemaReport from './SchemaReport.vue';
+import type { ReportDefinition, Session } from './contract.ts';
+import type EditorComponent from './Editor.vue';
+
+const Home = defineAsyncComponent(() => import('./Home.vue'));
+const Library = defineAsyncComponent(() => import('./Library.vue'));
+const Editor = defineAsyncComponent(() => import('./Editor.vue'));
+const SchemaReport = defineAsyncComponent(() => import('./SchemaReport.vue'));
 
 const props = defineProps<{ api: GeoContextApi; demo: boolean }>();
 const route = useRoute();
@@ -19,9 +23,9 @@ const actionError = ref('');
 const pageError = ref('');
 const busy = ref(false);
 const menu = ref(false);
-const schema = shallowRef<FormDefinition>();
+const editor = ref<InstanceType<typeof EditorComponent>>();
 const report = shallowRef<ReportDefinition>();
-const values = shallowRef(new Map<string, FieldValue>());
+
 const loadingPage = ref(false);
 const reload = ref(0);
 let expiry: ReturnType<typeof setTimeout>;
@@ -42,6 +46,11 @@ const theme: GlobalThemeOverrides = {
         textColorBase: '#192a24',
     },
 };
+
+function section(id: string) {
+    menu.value = false;
+    document.getElementById(id)?.scrollIntoView();
+}
 
 function message(error: unknown) {
     if (error instanceof ApiError && error.code === 'unsupported_response') {
@@ -89,6 +98,7 @@ async function signIn() {
 }
 
 async function signOut() {
+    if (editor.value && !await editor.value.canLeave()) return;
     busy.value = true;
     actionError.value = '';
     try {
@@ -115,20 +125,13 @@ watch([session, () => route.name, reload], async ([current, name], previous, onC
     let active = true;
     onCleanup(() => { active = false; });
     pageError.value = '';
-    schema.value = undefined;
     report.value = undefined;
     loadingPage.value = false;
-    if (current !== previous[0] || name !== previous[1]) values.value = new Map();
-    if (!current || (name !== 'form' && !(props.demo && name === 'report'))) return;
+    if (!current || !(props.demo && name === 'report')) return;
     loadingPage.value = true;
     try {
-        if (name === 'form') {
-            const result = await props.api.form();
-            if (active) schema.value = result;
-        } else {
-            const result = await props.api.report('demo-run');
-            if (active) report.value = result;
-        }
+        const result = await props.api.report('demo-run');
+        if (active) report.value = result;
     } catch (error) {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401) {
@@ -189,32 +192,17 @@ onMounted(checkSession);
                     </section>
                     <template v-else>
                         <h1>{{ title }}</h1>
-                        <section v-if="route.name === 'home'" class="panel">
-                            <h2>Рабочее пространство</h2>
-                            <p>Откройте форму исследования или перейдите в библиотеку материалов.</p>
-                            <div class="actions">
-                                <router-link class="action action--primary" :to="{ name: 'form' }">Новое исследование</router-link>
-                                <router-link class="action" :to="{ name: 'library' }">Библиотека</router-link>
-                            </div>
-                        </section>
-                        <section v-else-if="route.name === 'library'" class="panel">
-                            <p>Личная библиотека появится на следующем этапе.</p>
-                        </section>
-                        <section v-else-if="route.name === 'form' || (demo && route.name === 'report')" class="panel">
+                        <Home v-if="route.name === 'home'" :api="api" :agent="session.agent.name" :demo="demo" @expired="setSession(null)" />
+                        <Library v-else-if="route.name === 'library'" :api="api" :demo="demo" @expired="setSession(null)" />
+                        <Editor v-else-if="route.name === 'form' || route.name === 'editor'" ref="editor"
+                            :api="api" :demo="demo" @expired="setSession(null)" />
+                        <section v-else-if="demo && route.name === 'report'" class="panel">
                             <p v-if="loadingPage" role="status">Загрузка…</p>
                             <template v-else-if="pageError">
                                 <n-alert type="error">{{ pageError }}</n-alert>
                                 <n-button class="reload" @click="reload++">Повторить</n-button>
                             </template>
-                            <template v-else-if="schema">
-                                <div class="panel-heading">
-                                    <h2>{{ schema.title }}</h2>
-                                    <n-button v-if="demo" size="small" secondary @click="reload++">Обновить схему</n-button>
-                                </div>
-                                <p v-if="demo">Предпросмотр полей. Введённые значения остаются в памяти этой страницы.</p>
-                                <schema-form v-model="values" :definition="schema" />
-                            </template>
-                            <schema-report v-else-if="report" :report="report" />
+                            <schema-report v-else-if="report" :report="report" :api="api" />
                         </section>
                         <section v-else class="panel">
                             <router-link :to="{ name: 'home' }">Вернуться на главную</router-link>
@@ -230,6 +218,15 @@ onMounted(checkSession);
                     <router-link v-for="entry in entries" :key="entry.name" :to="{ name: entry.name }"
                         @click="menu = false">{{ entry.title }}</router-link>
                 </nav>
+                <div v-if="route.name === 'form' || route.name === 'editor'" class="stack">
+                    <h3>В исследовании</h3>
+                    <n-button @click="section('task')">Постановка задачи</n-button>
+                    <n-button @click="section('materials')">Материалы</n-button>
+                    <n-button @click="section('map')">Карта</n-button>
+                    <n-button @click="section('launch')">Запуск и источники</n-button>
+                    <n-button @click="section('history')">История запусков</n-button>
+                    <n-button @click="section('report')">Отчёт</n-button>
+                </div>
                 <p class="agent"><span class="agent-dot" aria-hidden="true"></span>{{ session.agent.name }}</p>
             </n-drawer-content>
         </n-drawer>

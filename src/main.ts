@@ -10,6 +10,7 @@ const router = createRouter({
         { path: '/', name: 'home', component: App, meta: { title: 'Главная' } },
         { path: '/login', name: 'login', component: App, meta: { title: 'Вход' } },
         { path: '/research/new', name: 'form', component: App, meta: { title: 'Новое исследование' } },
+        { path: '/research/:id', name: 'editor', component: App, meta: { title: 'Исследование' } },
         { path: '/library', name: 'library', component: App, meta: { title: 'Библиотека' } },
         { path: '/reports/demo-run', name: 'report', component: App, meta: { title: 'Пример отчёта' } },
         { path: '/:rest(.*)*', name: 'missing', component: App, meta: { title: 'Страница не найдена' } },

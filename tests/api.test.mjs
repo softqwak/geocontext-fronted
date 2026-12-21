@@ -18,7 +18,7 @@ test('Demo uses only fixture URLs, never sends credentials, and clears its sessi
         assert.equal(options.redirect, 'error');
         const file = url === '/__demo/form.json' ? 'form.json' : 'report.json';
         return new Response(await readFile(new URL('../demo/' + file, import.meta.url)));
-    }, () => time);
+    }, () => time, { getItem: () => null, setItem() {} });
 
     await assert.rejects(() => demo.form(), { status: 401 });
     assert.equal((await demo.signIn()).agent.id, 'demo-agent');

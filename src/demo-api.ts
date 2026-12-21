@@ -1,3 +1,5 @@
+import { parseGeo } from './geo.ts';
+import { demoStore } from './demo-store.ts';
 import { ApiError, readJson } from './api.ts';
 import type { GeoContextApi } from './api.ts';
 import { isForm, isReport } from './contract.ts';
@@ -8,6 +10,7 @@ export function createDemoApi(
     storage: Storage = globalThis.sessionStorage,
     request: typeof fetch = globalThis.fetch.bind(globalThis),
     now = Date.now,
+    workspace: Storage = globalThis.localStorage ?? storage,
 ): GeoContextApi {
     async function session() {
         const expires = Number(storage.getItem(sessionKey));
@@ -24,7 +27,14 @@ export function createDemoApi(
         }
     }
 
+    const store = demoStore(workspace, requireSession, now);
+    async function report(runId: string) {
+        if (runId !== 'demo-run') return store.report(runId);
+        await store.get('boundary');
+        return readJson(await request('/__demo/report.json', { cache: 'no-store', credentials: 'omit', redirect: 'error' }), isReport);
+    }
     return {
+        ...store,
         session,
         async signIn() {
             storage.setItem(sessionKey, String(now() + 60 * 60 * 1000));
@@ -33,14 +43,26 @@ export function createDemoApi(
         async signOut() {
             storage.removeItem(sessionKey);
         },
-        async form() {
+        async form(key) {
+            if (key) {
+                const cached = await store.schema(key);
+                if (cached) return cached;
+            }
             await requireSession();
-            return readJson(await request('/__demo/form.json', { cache: 'no-store', credentials: 'omit', redirect: 'error' }), isForm);
+            const form = await readJson(await request('/__demo/form.json', { cache: 'no-store', credentials: 'omit', redirect: 'error' }), isForm);
+            if (key && (key.id !== form.schemaId || key.version !== form.schemaVersion)) throw new ApiError(404, 'not_found');
+            return store.remember(form);
         },
-        async report(runId) {
-            await requireSession();
-            if (runId !== 'demo-run') throw new ApiError(404, 'not_found');
-            return readJson(await request('/__demo/report.json', { cache: 'no-store', credentials: 'omit', redirect: 'error' }), isReport);
+        report,
+        async exportRun(id, format) {
+            const result = await report(id);
+            if (format === 'json') return result;
+            const features = [];
+            for (const ref of result.sources) {
+                if ((await store.material(ref)).kind === 'geojson')
+                    features.push(...parseGeo(await store.original(ref)).features);
+            }
+            return { type: 'FeatureCollection', features };
         },
     };
 }
