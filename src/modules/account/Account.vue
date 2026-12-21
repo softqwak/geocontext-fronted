@@ -35,6 +35,25 @@ const CopiesSection = defineAsyncComponent(() => import('./sections/CopiesSectio
 
 const section = ref<SectionId>('overview');
 const tabs = ref<HTMLElement>();
+const activeInstance = ref<{ canLeave?: () => boolean } | null>(null);
+
+function setActiveInstance(instance: unknown) {
+    activeInstance.value = (instance as { canLeave?: () => boolean } | null) ?? null;
+}
+
+function chooseSection(id: SectionId) {
+    if (!sections.value.some(item => item.id === id)) return false;
+    if (id === section.value) return true;
+    if (section.value === 'rag' && activeInstance.value?.canLeave && !activeInstance.value.canLeave()) return false;
+    section.value = id;
+    return true;
+}
+
+function canLeave() {
+    return section.value !== 'rag' || (activeInstance.value?.canLeave?.() ?? true);
+}
+
+defineExpose({ canLeave });
 
 const sections = computed<Section[]>(() => [
     { id: 'overview', label: 'Обзор', icon: 'layout-grid', component: Overview },
@@ -58,7 +77,7 @@ function focusTab(index: number) {
     const list = sections.value;
     if (!list.length) return;
     const next = (index + list.length) % list.length;
-    section.value = list[next].id;
+    if (!chooseSection(list[next].id)) return;
     void nextTick(() => tabs.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus());
 }
 
@@ -93,7 +112,7 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
             <button v-for="(item, index) in sections" :id="'account-tab-' + item.id" :key="item.id"
                 type="button" role="tab" :aria-selected="activeSection.id === item.id"
                 :aria-controls="'account-panel-' + item.id" :tabindex="activeSection.id === item.id ? 0 : -1"
-                @click="section = item.id" @keydown="onTabKeydown($event, index)">
+                @click="chooseSection(item.id)" @keydown="onTabKeydown($event, index)">
                 <Icon :name="item.icon" :size="15" />
                 <span>{{ item.label }}</span>
             </button>
@@ -101,7 +120,7 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 
         <div :id="'account-panel-' + activeSection.id" class="account-panel" role="tabpanel"
             :aria-labelledby="'account-tab-' + activeSection.id" tabindex="0">
-            <component :is="activeSection.component" v-bind="sectionProps"
+            <component :is="activeSection.component" :ref="setActiveInstance" v-bind="sectionProps"
                 @expired="emit('expired')" @material="emit('material', $event)"
                 @research="(id: string, runId: string | null) => emit('research', id, runId)" />
         </div>

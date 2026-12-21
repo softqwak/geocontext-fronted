@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
-import { ApiError, isRouteUnavailable, type GeoContextApi } from '../../api/api.ts';
-import type { Capabilities, Operation } from '../../api/contract.ts';
+import { computed } from 'vue';
+import type { GeoContextApi } from '../../api/api.ts';
+import type { Capabilities } from '../../api/contract.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, nodeStatusLabel, operationDetail,
-    operationStateLabel, sectionReasonLabel, serviceFields, serviceStatusLabel, staleAgeSeconds,
-    storageRows,
+    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, nodeStatusLabel, sectionReasonLabel,
+    serviceFields, serviceStatusLabel, staleAgeSeconds, storageRows,
 } from './node.ts';
 import { useNodeStatus } from './useNodeStatus.ts';
 
@@ -18,62 +17,6 @@ const { status, loading, refreshing, error, unavailableReason, forbidden, refres
 
 const synthetic = computed(() => props.demo || status.value?.demo === true);
 const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.value, now.value)) : '');
-
-const operations = ref<Operation[]>([]);
-const logLoading = ref(false);
-const logError = ref('');
-const logUnavailable = ref('');
-let logRequest = 0;
-let disposed = false;
-
-async function loadOperations() {
-    if (disposed) return;
-    const current = status.value;
-    if (!current || !props.capabilities.viewNode || !current.sections.operations.available) {
-        operations.value = [];
-        logError.value = '';
-        logUnavailable.value = '';
-        logLoading.value = false;
-        return;
-    }
-    const seq = ++logRequest;
-    logLoading.value = true;
-    logError.value = '';
-    logUnavailable.value = '';
-    try {
-        const items = await props.api.operationLog();
-        if (disposed || seq !== logRequest) return;
-        operations.value = items;
-    } catch (caught) {
-        if (disposed || seq !== logRequest) return;
-        operations.value = [];
-        if (caught instanceof ApiError && caught.status === 401) {
-            emit('expired');
-        } else if (isRouteUnavailable(caught)) {
-            logUnavailable.value = 'Журнал операций не подключён: маршрут недоступен.';
-        } else if (caught instanceof ApiError && caught.status === 403) {
-            logError.value = 'Недостаточно прав для просмотра журнала операций.';
-        } else {
-            logError.value = 'Не удалось загрузить журнал операций.';
-        }
-    } finally {
-        if (!disposed && seq === logRequest) logLoading.value = false;
-    }
-}
-
-watch(status, value => {
-    if (value) void loadOperations();
-    else {
-        operations.value = [];
-        logError.value = '';
-        logUnavailable.value = '';
-    }
-});
-
-onUnmounted(() => {
-    disposed = true;
-    logRequest++;
-});
 </script>
 
 <template>
@@ -221,49 +164,6 @@ onUnmounted(() => {
                     </p>
                 </section>
 
-                <section class="node-section" aria-labelledby="node-operations-title">
-                    <h3 id="node-operations-title">Журнал операций</h3>
-                    <p v-if="!status.sections.operations.available" class="node-muted">
-                        {{ sectionReasonLabel(status.sections.operations.reason) }}
-                    </p>
-                    <template v-else>
-                        <p v-if="logLoading && !operations.length" class="node-muted" role="status">
-                            Загружаем журнал операций...
-                        </p>
-                        <div v-else-if="logUnavailable" class="node-notice" role="status">{{ logUnavailable }}</div>
-                        <div v-else-if="logError" class="node-notice error" role="alert">
-                            <span>{{ logError }}</span>
-                            <button type="button" class="node-btn" :disabled="logLoading" @click="loadOperations">Повторить</button>
-                        </div>
-                        <p v-else-if="!operations.length" class="node-muted">Операции ещё не выполнялись.</p>
-                        <div v-else class="node-table-wrap">
-                            <table class="node-table">
-                                <thead>
-                                    <tr>
-                                        <th>Время</th>
-                                        <th>Операция</th>
-                                        <th>Инициатор</th>
-                                        <th>Состояние</th>
-                                        <th>Итог</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="operation in operations" :key="operation.id">
-                                        <td>{{ dateLabel(operation.createdAt) }}</td>
-                                        <td>{{ operation.title }}</td>
-                                        <td>{{ operation.initiator.name }}</td>
-                                        <td>
-                                            <span class="node-badge" :class="'state-' + (operation.state === 'failed' ? 'down' : operation.state === 'succeeded' ? 'ok' : 'degraded')">
-                                                {{ operationStateLabel(operation.state) }}
-                                            </span>
-                                        </td>
-                                        <td :class="{ 'node-error-text': operation.failure }">{{ operationDetail(operation) }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </template>
-                </section>
             </template>
 
             <p v-else class="node-muted" role="status">Нет данных о состоянии узла.</p>

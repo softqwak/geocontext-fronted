@@ -36,6 +36,8 @@ const router = useRouter();
 const route = useRoute();
 const { layout, narrow, drawer, maximized, resize, toggle, reset } = useLayout();
 const editors = shallowReactive(new Map<number, InstanceType<typeof Editor>>());
+type LeaveGuard = { canLeave: () => boolean | Promise<boolean> };
+const accounts = shallowReactive(new Map<number, LeaveGuard>());
 
 const state = ref<PaneState>(createInitialState());
 const panes = computed(() => state.value.panes);
@@ -110,7 +112,9 @@ function reorderTabInPane(paneId: number, uid: number, index: number) {
     state.value = reorderTab(state.value, paneId, uid, index);
 }
 async function leave(tab: Tab) {
-    return await editors.get(tab.uid)?.canLeave() ?? true;
+    const editor = editors.get(tab.uid);
+    if (editor) return await editor.canLeave();
+    return await accounts.get(tab.uid)?.canLeave() ?? true;
 }
 async function closeTab(uid: number, force = false) {
     const located = tabById(state.value, uid);
@@ -472,6 +476,7 @@ function execute(label: string) {
 }
 async function canLeave() {
     for (const e of editors.values()) if (!await e.canLeave()) return false;
+    for (const account of accounts.values()) if (!await account.canLeave()) return false;
     return true;
 }
 defineExpose({ canLeave });
@@ -576,7 +581,9 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             @event="(text, error) => activity(t,text,error)" />
                         <Library v-else-if="t.kind === 'library'" :ref="el => library = el as InstanceType<typeof Library>"
                             :api="api" :demo="demo" @expired="emit('expired')" @refresh="reload" @document="openSource" />
-                        <Account v-else-if="t.kind === 'account'" :api="api" :capabilities="capabilities"
+                        <Account v-else-if="t.kind === 'account'"
+                            :ref="el => { if (el) accounts.set(t.uid, el as unknown as LeaveGuard); else accounts.delete(t.uid) }"
+                            :api="api" :capabilities="capabilities"
                             :demo="demo" :active="isTabVisible(t)" @expired="emit('expired')"
                             @material="findMaterial" @research="openAccountResearch" />
                         <GeoMap v-else-if="t.kind === 'map' && study(t.id)" :api="api" :refs="study(t.id)!.materials"
