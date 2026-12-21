@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { Material, Research } from '../../api/contract.ts';
 import { dateLabel } from '../../api/contract.ts';
 import Icon from '../../shared/Icon.vue';
+import { favoriteActionLabel, researchAction } from './actions.ts';
 
 const props = defineProps<{ item: Research; materials?: Material[]; renaming: boolean; busy: boolean }>();
 const name = defineModel<string>({ required: true });
@@ -18,15 +19,19 @@ const files = computed(() => props.item.materials.map(ref => {
     const material = props.materials?.find(item => item.key.id === ref.id);
     return { id: ref.id, version: ref.version, name: material?.name ?? ref.id, kind: material?.kind ?? 'document' };
 }));
+const openAction = researchAction('open');
+const mapAction = researchAction('map');
+const reportAction = researchAction('report');
+const favoriteLabel = computed(() => favoriteActionLabel(props.item.favorite));
 </script>
 
 <template>
     <article class="study-card" :class="{ chosen: false, archived: item.archived }">
         <header class="card-head">
             <button class="icon-btn favorite" :disabled="busy" :class="{ active: item.favorite }"
-                :aria-label="item.favorite ? 'Из избранного' : 'В избранное'"
-                :title="item.favorite ? 'Убрать из избранного' : 'В избранное'"
-                @click.stop="emit('action', item.favorite ? 'Из избранного' : 'В избранное')">
+                :aria-label="favoriteLabel"
+                :title="favoriteLabel"
+                @click.stop="emit('action', favoriteLabel)">
                 <Icon name="star" :size="16" :filled="item.favorite" />
             </button>
             <div class="card-title">
@@ -76,14 +81,14 @@ const files = computed(() => props.item.materials.map(ref => {
 
         <footer class="card-actions" @click.stop>
             <router-link class="card-action primary" :to="{ name: 'editor', params: { id: item.key.id } }">
-                <Icon name="external-link" :size="14" />Открыть
+                <Icon :name="openAction.icon ?? 'external-link'" :size="14" />{{ openAction.label }}
             </router-link>
             <router-link class="card-action" :to="{ name: 'map', params: { id: item.key.id } }">
-                <Icon name="map" :size="14" />Карта
+                <Icon :name="mapAction.icon ?? 'map'" :size="14" />{{ mapAction.label }}
             </router-link>
             <router-link v-if="item.latestSuccessfulRunId" class="card-action"
                 :to="{ name: 'result', params: { id: item.key.id, run: item.latestSuccessfulRunId } }">
-                <Icon name="circle-check" :size="14" />Отчёт
+                <Icon :name="reportAction.icon ?? 'circle-check'" :size="14" />{{ reportAction.label }}
             </router-link>
         </footer>
     </article>

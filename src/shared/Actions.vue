@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { NDropdown } from 'naive-ui';
 import Icon from './Icon.vue';
+import { menuOptions, type MenuAction } from '../workspace/commands.ts';
 
-defineProps<{ label: string; items: string[] }>();
+const props = defineProps<{ label: string; items: (string | MenuAction)[] }>();
 const emit = defineEmits<{ select: [label: string] }>();
 const visible = ref(false);
 const x = ref(0);
 const y = ref(0);
 const button = ref<HTMLButtonElement>();
+const options = computed(() => menuOptions(props.items.map(item => typeof item === 'string'
+    ? { key: item, label: item } : item)));
 function open(event?: MouseEvent) {
     const rect = button.value!.getBoundingClientRect();
     x.value = event?.clientX || rect.left;
@@ -26,6 +29,6 @@ defineExpose({ open });
     <button ref="button" class="icon-btn" :aria-label="'Действия: ' + label" aria-haspopup="menu" title="Действия"
         @click.stop="open()"><Icon name="ellipsis" /></button>
     <n-dropdown trigger="manual" placement="bottom-end" :x="x" :y="y" :show="visible"
-        :options="items.map(label => ({ label, key: label }))" @clickoutside="visible = false"
+        :options="options" @clickoutside="visible = false"
         @select="close(); emit('select', $event)" @esc="close" />
 </template>
