@@ -72,3 +72,34 @@ test('Real API failure cannot trigger demo', async () => {
     await assert.rejects(() => real.signOut(), { status: 503 });
     assert.deepEqual(calls, ['/api/v1/session', '/api/v1/session']);
 });
+
+test('Sign-in starts through the server and navigates only to the returned agent URL', async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
+    let assigned;
+    Object.defineProperty(globalThis, 'location', {
+        value: { assign: url => { assigned = url; } }, configurable: true,
+    });
+    try {
+        const calls = [];
+        const real = createHttpApi(async (url, options) => {
+            calls.push({ url, options });
+            return Response.json({ url: 'https://agent.test/api/viewer/v2/request?req=abc' });
+        });
+        await real.signIn('https://agent.test');
+        assert.equal(assigned, 'https://agent.test/api/viewer/v2/request?req=abc');
+        assert.equal(calls[0].url, '/auth/start');
+        assert.equal(calls[0].options.method, 'POST');
+        assert.deepEqual(JSON.parse(calls[0].options.body), { agent: 'https://agent.test' });
+
+        const unknown = createHttpApi(async () => Response.json(
+            { code: 'unknown_agent', status: 422 }, { status: 422 }));
+        await assert.rejects(() => unknown.signIn('https://agent.test'), { status: 422, code: 'unknown_agent' });
+
+        const invalid = createHttpApi(async () => Response.json({ url: 'http://insecure' }));
+        await assert.rejects(() => invalid.signIn('https://agent.test'), { status: 502, code: 'unsupported_response' });
+        await assert.rejects(() => real.signIn(), { status: 422, code: 'invalid_agent' });
+    } finally {
+        if (previous) Object.defineProperty(globalThis, 'location', previous);
+        else delete globalThis.location;
+    }
+});

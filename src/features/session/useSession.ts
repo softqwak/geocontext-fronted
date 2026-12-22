@@ -3,7 +3,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../../api/api.ts';
 import type { GeoContextApi } from '../../api/api.ts';
 import type { LoginAgent, Session } from '../../api/contract.ts';
-import { agentUrlError, normalizeAgentUrl } from './agent-url.ts';
+import {
+    agentUrlError, normalizeAgentUrl, readRememberedAgentUrl, rememberAgentUrl, stateFromAssertion,
+} from './agent-url.ts';
 
 export function useSession(props: { api: GeoContextApi; demo: boolean }) {
     const route = useRoute();
@@ -24,6 +26,31 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
         }
         return 'Не удалось получить ответ от API. Повторите попытку.';
     }
+
+    function signInMessage(error: unknown) {
+        if (error instanceof ApiError) {
+            if (error.status === 429) return 'Слишком много попыток входа. Подождите и повторите.';
+            if (error.code === 'invalid_agent') return agentUrlError;
+            if (error.code === 'unknown_agent') return 'Этот агент не подключён к узлу как доверенный.';
+            if (error.status === 403) return 'Узел отклонил запрос входа. Проверьте адрес кабинета и повторите.';
+            if (error.status >= 500 || error.code === 'unsupported_response') {
+                return 'API узла недоступен. Повторите попытку позже.';
+            }
+            return 'Не удалось начать вход. Повторите попытку.';
+        }
+        return 'API узла недоступен. Проверьте соединение и повторите попытку.';
+    }
+
+    function exchangeMessage(status?: number) {
+        if (status === 429) return 'Слишком много попыток входа. Подождите и повторите.';
+        if (status === 403) return 'Запрос входа отклонён. Откройте кабинет по правильному адресу и повторите.';
+        if (status === 401) {
+            return 'Подтверждение входа отклонено или устарело. Повторите вход через Cybercore.';
+        }
+        return 'API узла недоступен или не принял подтверждение. Повторите вход через Cybercore.';
+    }
+
+
 
     function setSession(next: Session | null) {
         if (expiry !== undefined) clearTimeout(expiry);
@@ -63,28 +90,41 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
             agentError.value = agentUrlError;
             return;
         }
+        rememberAgentUrl(url);
         busy.value = true;
+        actionError.value = '';
         try {
             await props.api.signIn(url);
         } catch (error) {
-            actionError.value = message(error);
+            actionError.value = signInMessage(error);
         } finally {
             busy.value = false;
         }
     }
 
     async function completeSignIn() {
-        const state = new URLSearchParams(globalThis.location.search).get('state');
-        const fragment = globalThis.location.hash.startsWith('#a=') ? globalThis.location.hash.slice(3) : '';
-        if (!state || !fragment) {
-            sessionError.value = 'Ссылка входа неполная. Повторите вход через Cybercore.';
-            return;
+        const queryState = new URLSearchParams(globalThis.location.search).get('state') ?? undefined;
+        let fragment = globalThis.location.hash.startsWith('#a=') ? globalThis.location.hash.slice(3) : '';
+        // Фрагмент содержит подписанное утверждение и не должен оставаться в адресной строке
+        // или попадать в журналы до отправки обмена.
+        if (fragment) {
+            globalThis.history.replaceState(null, '',
+                globalThis.location.pathname + globalThis.location.search);
+        }
+        if (!fragment) {
+            actionError.value = 'Вход отменён или ссылка неполная. Повторите вход через Cybercore.';
+            return false;
         }
         try {
             const normalized = fragment.replace(/-/g, '+').replace(/_/g, '/');
             const bytes = Uint8Array.from(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')),
                 symbol => symbol.charCodeAt(0));
             const assertion = JSON.parse(new TextDecoder().decode(bytes));
+            const state = queryState ?? stateFromAssertion(assertion);
+            if (!state) {
+                actionError.value = 'Вход отменён или ссылка неполная. Повторите вход через Cybercore.';
+                return false;
+            }
             const response = await fetch('/api/geocontext/viewer/session', {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -94,11 +134,16 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json, application/problem+json' },
                 body: JSON.stringify({ state, assertion }),
             });
-            if (!response.ok) throw new Error('exchange_failed');
+            if (!response.ok) {
+                actionError.value = exchangeMessage(response.status);
+                return false;
+            }
             globalThis.history.replaceState(null, '', '/');
             await router.replace({ name: 'home' });
+            return true;
         } catch {
-            sessionError.value = 'Не удалось завершить вход. Повторите попытку.';
+            actionError.value = exchangeMessage();
+            return false;
         }
     }
 
@@ -140,9 +185,15 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
     });
 
     onMounted(async () => {
-        if (route.name === 'authCallback') await completeSignIn();
+        if (!props.demo) agentUrl.value = readRememberedAgentUrl() ?? '';
+        let callbackOk = true;
+        if (route.name === 'authCallback') callbackOk = await completeSignIn();
         if (!props.demo) await loadAgents();
-        await checkSession();
+        if (callbackOk) {
+            await checkSession();
+        } else {
+            loadingSession.value = false;
+        }
     });
 
     return {

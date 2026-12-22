@@ -188,9 +188,17 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
             return (await readJson(await send('/session/agents'), isLoginAgentList)).items;
         },
         async signIn(agentUrl?: string) {
-            globalThis.location.assign(agentUrl
-                ? '/api/v1/session/login?agent=' + encodeURIComponent(agentUrl)
-                : '/api/v1/session/login');
+            if (!agentUrl) throw new ApiError(422, 'invalid_agent');
+            const response = await request('/auth/start', {
+                method: 'POST', credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+                cache: 'no-store', body: JSON.stringify({ agent: agentUrl }),
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json, application/problem+json' },
+            });
+            const value = await readJson(response, (x): x is { url: string } =>
+                isRecord(x) && typeof x.url === 'string' && x.url.startsWith('https://')
+                && !x.url.includes('\r') && !x.url.includes('\n'));
+            if (!URL.canParse(value.url)) throw new ApiError(502, 'unsupported_response');
+            globalThis.location.assign(value.url);
         },
         async signOut() {
             const response = await send('/session', 'DELETE');
