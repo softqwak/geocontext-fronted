@@ -275,6 +275,20 @@ function sourceKey(source: StatementResultSource) {
 function sourceAgent(source: StatementResultSource): AgentRef {
     return source.run.executor ?? source.result.executor;
 }
+function messageRoleLabel(role: string) {
+    if (role === 'system') return 'Системный промпт';
+    if (role === 'user') return 'Запрос пользователя';
+    if (role === 'assistant') return 'Ответ модели';
+    return role || 'Сообщение';
+}
+function modelTotalTokens(model: NonNullable<StatementResultSource['model']>) {
+    return model.usage.totalTokens || model.usage.promptTokens + model.usage.completionTokens;
+}
+function modelLatency(model: NonNullable<StatementResultSource['model']>) {
+    const value = model.latencyMs?.total;
+    if (typeof value !== 'number') return '';
+    return value >= 1000 ? (value / 1000).toFixed(1).replace('.', ',') + ' с' : value + ' мс';
+}
 function outdatedReasonKey(reason: StatementFreshnessReason, index: number) {
     return reason.code + ':' + reason.research.id + ':' + index;
 }
@@ -465,6 +479,33 @@ onMounted(load);
                             <div class="answer-text">
                                 <p>{{ source.answer || 'Содержательный ответ не получен.' }}</p>
                             </div>
+
+                            <section v-if="source.model" class="model-exchange" aria-label="Обмен с моделью">
+                                <div class="model-exchange__head">
+                                    <div>
+                                        <span class="meta-label">Модель</span>
+                                        <strong>{{ source.model.provider }} / {{ source.model.model }}</strong>
+                                    </div>
+                                    <small v-if="source.model.promptVersion">Версия промпта: {{ source.model.promptVersion }}</small>
+                                </div>
+                                <div class="model-exchange__grid">
+                                    <section class="model-exchange__block" aria-label="Отправлено модели">
+                                        <h3>Отправлено модели</h3>
+                                        <div v-for="(message, index) in source.model.messages" :key="index" class="model-message">
+                                            <span class="meta-label">{{ messageRoleLabel(message.role) }}</span>
+                                            <pre>{{ message.content }}</pre>
+                                        </div>
+                                        <p v-if="!source.model.messages.length" class="answer-empty-note">Сообщения не сохранены.</p>
+                                    </section>
+                                    <section class="model-exchange__block" aria-label="Получено от модели">
+                                        <h3>Получено от модели</h3>
+                                        <pre>{{ source.model.response || 'Ответ модели не сохранён.' }}</pre>
+                                        <small class="model-usage">
+                                            Токены: запрос {{ source.model.usage.promptTokens }}, ответ {{ source.model.usage.completionTokens }}, всего {{ modelTotalTokens(source.model) }}<template v-if="modelLatency(source.model)">, время: {{ modelLatency(source.model) }}</template>
+                                        </small>
+                                    </section>
+                                </div>
+                            </section>
 
                             <section class="answer-evidence" aria-label="Материалы результата">
                                 <h3>Материалы: {{ source.evidence.length }}</h3>

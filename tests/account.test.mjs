@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { ApiError, createHttpApi, isRouteUnavailable } from '../src/api/api.ts';
 import { createDemoApi } from '../src/api/demo/demo-api.ts';
 import {
-    can, hasSecretField, isLlmKeyStatus, isLoginAgent, isLoginAgentList, isNodeStatus, isOperation,
+    can, hasSecretField, isLlmKeyStatus, isLoginAgent, isLoginAgentList, isNodeModels, isNodeStatus, isOperation,
     isOperationCatalog, isOperationPage, isPersonalStats, isRagConfig, isRagUpdateResult, isSession,
     ownerCapabilities, sessionCapabilities, viewerCapabilities,
 } from '../src/api/contract.ts';
@@ -32,6 +32,7 @@ test('OpenAPI documents account routes, codes, idempotency and write-only key', 
     const expected = [
         ['/me/stats', 'get', 'getPersonalStats'],
         ['/node', 'get', 'getNode'],
+        ['/node/models', 'get', 'getNodeModels'],
         ['/node/rag', 'get', 'getRagConfig'],
         ['/node/rag', 'put', 'updateRagConfig'],
         ['/node/llm/key', 'put', 'setLlmKey'],
@@ -44,7 +45,7 @@ test('OpenAPI documents account routes, codes, idempotency and write-only key', 
     for (const [path, method, operationId] of expected) {
         assert.equal(spec.paths[path]?.[method]?.operationId, operationId, path + ' ' + method);
     }
-    for (const path of ['/me/stats', '/node', '/node/rag', '/node/llm/key', '/node/operations', '/operations', '/operations/{id}']) {
+    for (const path of ['/me/stats', '/node', '/node/models', '/node/rag', '/node/llm/key', '/node/operations', '/operations', '/operations/{id}']) {
         assert.equal(spec.paths[path].servers?.[0]?.url, '/api/v2', path + ' uses v2');
     }
     const updateRag = spec.paths['/node/rag'].put.responses;
@@ -116,6 +117,11 @@ test('Strict validators accept demo responses and reject secret fields', async (
     const log = await api.operationLog();
     assert.ok(isPersonalStats(stats));
     assert.ok(isNodeStatus(node));
+    assert.ok(node.models && isNodeModels(node.models));
+    assert.equal(isNodeStatus({ ...node, models: undefined }), true);
+    assert.equal(isNodeStatus({
+        ...node, models: { ...node.models, embedding: { ...node.models.embedding, apiKey: 'sk-secret' } },
+    }), false);
     assert.ok(isRagConfig(rag));
     assert.ok(isOperationCatalog({ demo: true, items: catalog }));
     assert.ok(isOperation(operation));
@@ -190,6 +196,12 @@ test('Demo node, RAG versioning and reindex detection', async () => {
     assert.notEqual(node.storage.libraryBytes, node.storage.indexBytes);
     assert.ok(node.services.length > 0 && node.dependencies.length > 0);
     assert.equal(node.llm.keyStatus.configured, true);
+    assert.equal(node.models.status, 'ok');
+    assert.equal(node.models.embedding.model, 'bge-m3');
+    assert.equal(node.models.embedding.dimensions, 1024);
+    assert.equal(node.models.embedding.source, 'bundled');
+    assert.equal(node.models.reranker.model, 'bge-reranker-v2-m3');
+    assert.equal(node.models.generation.external, true);
     assert.equal(hasSecretField(node), false);
     assert.doesNotMatch(JSON.stringify(node), /apiKey|secret|password/i);
 

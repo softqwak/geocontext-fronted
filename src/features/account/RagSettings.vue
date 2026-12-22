@@ -11,6 +11,7 @@ import {
     ragFormFromConfig, ragOnLimitLabels, ragSearchModeLabels, ragUpdateFromForm, reindexChangedFields,
     validateRagForm, type RagField, type RagFormErrors, type RagFormState,
 } from './rag.ts';
+import { keyStatusLabel, modelReadyLabel, modelSourceLabel, nodeModelsBadgeState, nodeModelsStatusLabel } from './node.ts';
 
 const props = defineProps<{ api: GeoContextApi; capabilities: Capabilities; demo: boolean }>();
 const emit = defineEmits<{ expired: [] }>();
@@ -97,6 +98,8 @@ const modelSuggestions = computed(() => {
     }
     if (form.value?.embeddingModel.trim()) values.add(form.value.embeddingModel.trim());
     if (form.value?.generationModel.trim()) values.add(form.value.generationModel.trim());
+    if (node.value?.models?.embedding.model) values.add(node.value.models.embedding.model);
+    if (node.value?.models?.generation.model) values.add(node.value.models.generation.model);
     return [...values];
 });
 const demoMode = computed(() => props.demo || !!config.value?.demo || !!node.value?.demo);
@@ -493,6 +496,21 @@ defineExpose({ canLeave, dirty });
             <n-button size="small" @click="load">Повторить</n-button>
         </n-alert>
 
+        <section v-if="node?.models" class="rag-section stack" aria-label="Модели узла">
+            <div class="panel-heading">
+                <h3>Модели узла</h3>
+                <span class="node-badge" :class="'state-' + nodeModelsBadgeState(node.models.status)">
+                    {{ nodeModelsStatusLabel(node.models.status) }}
+                </span>
+            </div>
+            <small>
+                Эмбеддинги: {{ node.models.embedding.model }} ({{ modelReadyLabel(node.models.embedding.ready).toLowerCase() }}<template v-if="node.models.embedding.dimensions">, {{ node.models.embedding.dimensions }} измерений</template>, {{ modelSourceLabel(node.models.embedding.source).toLowerCase() }}).
+                Реранкер: {{ node.models.reranker.model }} ({{ modelReadyLabel(node.models.reranker.ready).toLowerCase() }}, {{ modelSourceLabel(node.models.reranker.source).toLowerCase() }}).
+                Генерация: {{ node.models.generation.provider ?? 'не выбрана' }} / {{ node.models.generation.model ?? 'не выбрана' }}
+                ({{ node.models.generation.external ? 'внешний ИИ-сервис' : 'локальная модель' }}, {{ keyStatusLabel({ configured: node.models.generation.keyConfigured }).toLowerCase() }}).
+            </small>
+        </section>
+
         <template v-if="form && config">
             <n-alert v-if="conflict" type="warning" title="Конфигурация изменена на сервере">
                 Настройки уже изменились в другой вкладке или другим агентом. Загрузите актуальную конфигурацию, чтобы не перезаписать чужие изменения.
@@ -759,6 +777,10 @@ defineExpose({ canLeave, dirty });
 }
 .rag-section { border-top: 1px solid var(--line); padding-top: 8px; }
 .rag-section h3 { font-size: 1em; margin: 0; }
+.node-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.node-badge.state-ok { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-soft-strong); }
+.node-badge.state-degraded { color: var(--warning-text); background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-text) 25%, transparent); }
+.node-badge.state-down { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .rag-hit { border-top: 1px solid var(--line-soft); padding-top: 6px; }
 .rag-key-status {
     display: grid;

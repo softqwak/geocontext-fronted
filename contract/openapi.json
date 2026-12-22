@@ -1494,6 +1494,9 @@
           "llm": {
             "$ref": "#/components/schemas/NodeLlm"
           },
+          "models": {
+            "$ref": "#/components/schemas/NodeModels"
+          },
           "sections": {
             "type": "object",
             "properties": {
@@ -1777,6 +1780,111 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "NodeModelStatus": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "embedding",
+              "reranker"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "dimensions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "role",
+          "model",
+          "ready",
+          "active",
+          "source"
+        ]
+      },
+      "NodeGenerationStatus": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "keyConfigured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "external",
+          "keyConfigured"
+        ]
+      },
+      "NodeModels": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down",
+              "disabled"
+            ]
+          },
+          "embedding": {
+            "$ref": "#/components/schemas/NodeModelStatus"
+          },
+          "reranker": {
+            "$ref": "#/components/schemas/NodeModelStatus"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/NodeGenerationStatus"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "status",
+          "embedding",
+          "reranker",
+          "generation"
         ]
       }
     }
@@ -3372,6 +3480,35 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/node/models": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
+      "get": {
+        "operationId": "getNodeModels",
+        "tags": [
+          "account"
+        ],
+        "summary": "Состояние локальных моделей и генерации узла",
+        "responses": {
+          "200": {
+            "description": "Модели эмбеддингов, реранкера и выбранный внешний провайдер генерации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeModels"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется активный сеанс"
           }
         }
       }

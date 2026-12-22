@@ -367,6 +367,22 @@ export function demoStore(
                     estimatedCost: { amount: 0.015, currency: 'USD', tariffPeriod: 'month', estimated: true },
                 },
             },
+            models: {
+                checkedAt: time,
+                status: 'ok',
+                embedding: {
+                    role: 'embedding', model: 'bge-m3', ready: true, active: true, dimensions: 1024, source: 'bundled',
+                },
+                reranker: {
+                    role: 'reranker', model: 'bge-reranker-v2-m3', ready: true, active: true, source: 'bundled',
+                },
+                generation: {
+                    provider: keyStatus.configured ? keyStatus.provider : 'demo-cloud',
+                    model: keyStatus.configured ? keyStatus.model : 'demo-cloud-model',
+                    external: true,
+                    keyConfigured: keyStatus.configured,
+                },
+            },
             sections: {
                 monitoring: { available: true, reason: null, writable: true },
                 rag: { available: true, reason: null, writable: true },

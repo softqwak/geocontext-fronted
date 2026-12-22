@@ -414,6 +414,12 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
                 question: { id: questionId, version: 1 }, position: 0, questionText: 'Вопрос?',
                 authors: questionRaw.authors, status: 'answered', confidence: 0.8,
                 confidenceExplanation: 'Подтверждено.', answer: 'Ответ.',
+                model: {
+                    provider: 'openai', model: 'deepseek-chat', promptVersion: 'v1',
+                    messages: [{ role: 'system', content: 'Правила' }, { role: 'user', content: 'Вопрос?' }],
+                    response: 'Ответ.', usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+                    latencyMs: { total: 1500 },
+                },
                 evidence: [{
                     fragment: 'Фрагмент', material: { id: materialRaw.key.id, version: 1 },
                     materialTitle: 'Слой.geojson', materialKind: 'geojson',
@@ -517,6 +523,13 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
     assert.equal(report.answers[0].confidence, 0.8);
     assert.equal(report.answers[0].evidence[0].materialTitle, 'Слой.geojson');
     assert.equal(report.answers[0].evidence[0].materialSignature.payloadHash, 'a'.repeat(64));
+    assert.equal(report.answers[0].model.provider, 'openai');
+    assert.equal(report.answers[0].model.model, 'deepseek-chat');
+    assert.equal(report.answers[0].model.messages[0].role, 'system');
+    assert.equal(report.answers[0].model.messages[1].content, 'Вопрос?');
+    assert.equal(report.answers[0].model.response, 'Ответ.');
+    assert.equal(report.answers[0].model.usage.totalTokens, 12);
+    assert.equal(report.answers[0].model.latencyMs.total, 1500);
     assert.equal(report.signature.verified, true);
 
     const runs = await api.runs(researchId);
@@ -569,6 +582,11 @@ test('HTTP v2 adapter maps statements, freshness and acceptance requests', async
         run: { id: '55555555-5555-4555-8555-555555555555', version: 1, number: 1, startedAt: '2026-12-21T09:10:00Z', executorDid: researchRaw.homeDid },
         result: { id: '66666666-6666-4666-8666-666666666666', version: 1, createdAt: '2026-12-21T09:11:00Z', executorDid: researchRaw.homeDid },
         status: 'answered', confidence: 0.8, confidenceExplanation: 'Подтверждено.', answer: 'Ответ.',
+        model: {
+            provider: 'openai', model: 'deepseek-chat', promptVersion: 'v1',
+            messages: [{ role: 'system', content: 'Правила' }], response: 'Ответ.',
+            usage: { promptTokens: 8, completionTokens: 1, totalTokens: 9 },
+        },
         evidence: [{
             fragment: 'Фрагмент', material: { id: materialRaw.key.id, version: 1 }, title: 'Слой.geojson', kind: 'geojson',
             authors: materialRaw.authors, authorDid: materialRaw.homeDid, signature: materialRaw.signatures[0], policy: materialRaw.policy,
@@ -597,6 +615,10 @@ test('HTTP v2 adapter maps statements, freshness and acceptance requests', async
     assert.equal(list[0].results[0].research.id, researchId);
     assert.equal(list[0].results[0].evidence[0].material.id, materialRaw.key.id);
     assert.equal(list[0].results[0].evidence[0].policy.id, materialRaw.policy.id);
+    assert.equal(list[0].results[0].model.provider, 'openai');
+    assert.equal(list[0].results[0].model.model, 'deepseek-chat');
+    assert.equal(list[0].results[0].model.response, 'Ответ.');
+    assert.equal(list[0].results[0].model.usage.totalTokens, 9);
 
     const snapshot = await api.statement(statementId);
     assert.equal(snapshot.data.text, 'Текст утверждения');
@@ -620,6 +642,8 @@ test('HTTP v2 adapter maps statements, freshness and acceptance requests', async
     const body = JSON.parse(postCall.init.body);
     assert.equal(body.results.length, 1);
     assert.equal(body.results[0].research.id, researchId);
+    assert.equal(body.results[0].model.model, 'deepseek-chat');
+    assert.equal(body.results[0].model.messages[0].content, 'Правила');
     assert.deepEqual(body.policy.permissions, { view: true, use: true, derive: false, supplement: false });
 });
 

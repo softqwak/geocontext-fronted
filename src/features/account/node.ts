@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/vue';
 import type {
-    CostEstimate, LlmKeyStatus, LlmUsage, NodeDependency, NodeService, NodeStatus, NodeStorage, Operation,
+    CostEstimate, LlmKeyStatus, LlmUsage, NodeDependency, NodeModels, NodeService, NodeStatus, NodeStorage, Operation,
     OperationState,
 } from '../../api/contract.ts';
 
@@ -52,6 +52,31 @@ export function sectionReasonLabel(reason: string | null): string {
 
 export function keyStatusLabel(keyStatus: Pick<LlmKeyStatus, 'configured'>): string {
     return keyStatus.configured ? 'Ключ задан' : 'Ключ не задан';
+}
+
+export const modelStatusLabels: Record<NodeModels['status'], string> = {
+    ok: 'Готовы',
+    degraded: 'Частично готовы',
+    down: 'Недоступны',
+    disabled: 'RAG выключен',
+};
+
+export function nodeModelsStatusLabel(status: NodeModels['status']): string {
+    return modelStatusLabels[status];
+}
+
+export function modelReadyLabel(ready: boolean): string {
+    return ready ? 'Готова' : 'Недоступна';
+}
+
+export function modelSourceLabel(source: string): string {
+    if (source === 'bundled') return 'Входит в поставку';
+    if (source === 'local') return 'Локальный хост';
+    return 'Источник: ' + source;
+}
+
+export function nodeModelsBadgeState(status: NodeModels['status']): 'ok' | 'degraded' | 'down' {
+    return status === 'ok' ? 'ok' : status === 'degraded' ? 'degraded' : 'down';
 }
 
 function decimalText(value: number, digits: number): string {

@@ -531,6 +531,30 @@ export type NodeLlm = {
     usage: LlmUsage;
 };
 
+export type NodeModelStatus = {
+    role: 'embedding' | 'reranker';
+    model: string;
+    ready: boolean;
+    active: boolean;
+    dimensions?: number | null;
+    source: string;
+};
+
+export type NodeGenerationStatus = {
+    provider: string | null;
+    model: string | null;
+    external: boolean;
+    keyConfigured: boolean;
+};
+
+export type NodeModels = {
+    checkedAt: string;
+    status: 'ok' | 'degraded' | 'down' | 'disabled';
+    embedding: NodeModelStatus;
+    reranker: NodeModelStatus;
+    generation: NodeGenerationStatus;
+};
+
 export type NodeStatus = {
     demo?: boolean;
     checkedAt: string;
@@ -541,6 +565,7 @@ export type NodeStatus = {
     dependencies: NodeDependency[];
     storage: NodeStorage;
     llm: NodeLlm;
+    models?: NodeModels;
     sections: {
         monitoring: SectionAvailability;
         rag: SectionAvailability;
@@ -606,6 +631,32 @@ function isNodeLlm(value: unknown): value is NodeLlm {
         && isLlmUsage(value.usage) && !hasSecretField(value);
 }
 
+function isNodeModelStatus(value: unknown, role: NodeModelStatus['role']): value is NodeModelStatus {
+    return isRecord(value) && value.role === role
+        && typeof value.model === 'string' && value.model.length > 0 && value.model.length <= 128
+        && typeof value.ready === 'boolean' && typeof value.active === 'boolean'
+        && (value.dimensions === undefined || value.dimensions === null
+            || (typeof value.dimensions === 'number' && Number.isSafeInteger(value.dimensions) && value.dimensions > 0))
+        && typeof value.source === 'string' && value.source.length > 0 && value.source.length <= 64
+        && !hasSecretField(value);
+}
+
+function isNodeGenerationStatus(value: unknown): value is NodeGenerationStatus {
+    return isRecord(value) && nullableString(value.provider) && nullableString(value.model)
+        && typeof value.external === 'boolean' && typeof value.keyConfigured === 'boolean'
+        && !hasSecretField(value);
+}
+
+export function isNodeModels(value: unknown): value is NodeModels {
+    return isRecord(value) && isDateTime(value.checkedAt)
+        && (value.status === 'ok' || value.status === 'degraded' || value.status === 'down'
+            || value.status === 'disabled')
+        && isNodeModelStatus(value.embedding, 'embedding')
+        && isNodeModelStatus(value.reranker, 'reranker')
+        && isNodeGenerationStatus(value.generation)
+        && !hasSecretField(value);
+}
+
 const nodeSections = ['monitoring', 'rag', 'keys', 'operations', 'links', 'copies'] as const;
 
 export function isNodeStatus(value: unknown): value is NodeStatus {
@@ -616,6 +667,7 @@ export function isNodeStatus(value: unknown): value is NodeStatus {
         || !Array.isArray(value.services) || !value.services.every(isNodeService)
         || !Array.isArray(value.dependencies) || !value.dependencies.every(isNodeDependency)
         || !isNodeStorage(value.storage) || !isNodeLlm(value.llm)
+        || (value.models !== undefined && !isNodeModels(value.models))
         || !isRecord(value.sections) || hasSecretField(value)) {
         return false;
     }

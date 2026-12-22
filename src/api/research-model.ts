@@ -265,6 +265,27 @@ export type StartRunOptions = {
 
 export type AnswerStatus = 'answered' | 'partial' | 'insufficient_data' | 'no_answer' | 'failed';
 
+export type ModelMessage = {
+    role: string;
+    content: string;
+};
+
+export type ModelUsage = {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+};
+
+export type ModelExchange = {
+    provider: string;
+    model: string;
+    promptVersion: string;
+    messages: ModelMessage[];
+    response: string;
+    usage: ModelUsage;
+    latencyMs?: Record<string, number>;
+};
+
 export type ReportEvidence = {
     fragment: string;
     material: Address;
@@ -285,6 +306,7 @@ export type ReportAnswer = {
     confidenceExplanation: string;
     answer: string;
     evidence: ReportEvidence[];
+    model?: ModelExchange | null;
 };
 
 export type ReportSummary = {
@@ -350,6 +372,7 @@ export type StatementResultSource = {
     confidenceExplanation: string;
     answer: string;
     evidence: StatementMaterialRef[];
+    model?: ModelExchange | null;
 };
 
 export type Statement = Address & {
@@ -598,6 +621,16 @@ export function cloneStatementContext(context: StatementContext): StatementConte
     };
 }
 
+export function cloneModelExchange(model?: ModelExchange | null): ModelExchange | null | undefined {
+    if (!model) return model;
+    return {
+        ...model,
+        messages: model.messages.map(message => ({ ...message })),
+        usage: { ...model.usage },
+        latencyMs: model.latencyMs ? { ...model.latencyMs } : undefined,
+    };
+}
+
 export function cloneStatementSource(source: StatementResultSource): StatementResultSource {
     return {
         ...source,
@@ -619,6 +652,7 @@ export function cloneStatementSource(source: StatementResultSource): StatementRe
             signature: cloneSignature(item.signature),
             policy: clonePolicy(item.policy),
         })),
+        model: cloneModelExchange(source.model),
     };
 }
 
@@ -960,6 +994,7 @@ export function statementSourceFromReport(
         confidence: answer.confidence,
         confidenceExplanation: answer.confidenceExplanation,
         answer: answer.answer,
+        model: cloneModelExchange(answer.model),
         evidence: answer.evidence.map(evidence => {
             const key = evidence.material.id + ':' + evidence.material.version;
             return {

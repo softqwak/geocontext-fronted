@@ -13,7 +13,7 @@ import {
     statementSourceFromReport,
     type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty,
     type CreateStudyInput, type DivergenceView, type MaterialContent, type MaterialKind,
-    type MaterialVersion, type Permissions, type Policy, type PolicyDraft,
+    type MaterialVersion, type ModelExchange, type Permissions, type Policy, type PolicyDraft,
     type ProposeStatementInput, type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
     type ResearchReport, type ResearchRun, type ResearchStudy, type ResearchTemplate,
     type Rights, type RunQuestionSnapshot, type RunState, type Signature, type Statement,
@@ -126,6 +126,33 @@ function mapStatementMaterialRef(raw: Raw): StatementMaterialRef {
     };
 }
 
+function mapModelExchange(raw: unknown): ModelExchange | undefined {
+    if (!isRecord(raw)) return undefined;
+    const messages = Array.isArray(raw.messages) ? raw.messages.filter(isRecord).map((message: Raw) => ({
+        role: String(message.role ?? ''),
+        content: String(message.content ?? ''),
+    })) : [];
+    const usage = isRecord(raw.usage) ? raw.usage : {};
+    const promptTokens = Number(usage.promptTokens ?? 0) || 0;
+    const completionTokens = Number(usage.completionTokens ?? 0) || 0;
+    const totalTokens = Number(usage.totalTokens ?? 0) || promptTokens + completionTokens;
+    const latencyRaw = isRecord(raw.latencyMs) ? raw.latencyMs : null;
+    const latencyMs: Record<string, number> | undefined = latencyRaw
+        ? Object.fromEntries(Object.entries(latencyRaw)
+            .filter(([, value]) => typeof value === 'number')
+            .map(([key, value]) => [key, Number(value)]))
+        : undefined;
+    return {
+        provider: String(raw.provider ?? ''),
+        model: String(raw.model ?? ''),
+        promptVersion: String(raw.promptVersion ?? ''),
+        messages,
+        response: String(raw.response ?? ''),
+        usage: { promptTokens, completionTokens, totalTokens },
+        latencyMs: latencyMs && Object.keys(latencyMs).length ? latencyMs : undefined,
+    };
+}
+
 function mapStatementSource(raw: Raw): StatementResultSource {
     const research = isRecord(raw.research) ? raw.research : {};
     const question = isRecord(raw.question) ? raw.question : {};
@@ -176,6 +203,7 @@ function mapStatementSource(raw: Raw): StatementResultSource {
         confidenceExplanation: String(raw.confidenceExplanation ?? ''),
         answer: String(raw.answer ?? ''),
         evidence: Array.isArray(raw.evidence) ? raw.evidence.map(mapStatementMaterialRef) : [],
+        model: mapModelExchange(raw.model),
     };
 }
 
@@ -580,6 +608,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             confidence: Number(item.confidence ?? 0),
             confidenceExplanation: String(item.confidenceExplanation ?? ''),
             answer: String(item.answer ?? ''),
+            model: mapModelExchange(item.model),
             evidence: (Array.isArray(item.evidence) ? item.evidence : []).map((evidence: Raw): ReportEvidence => ({
                 fragment: String(evidence.fragment ?? ''),
                 material: mapAddress(evidence.material ?? {}),

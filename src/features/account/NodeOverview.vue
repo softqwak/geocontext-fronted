@@ -4,8 +4,9 @@ import type { GeoContextApi } from '../../api/api.ts';
 import type { Capabilities } from '../../api/contract.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, nodeStatusLabel, sectionReasonLabel,
-    serviceFields, serviceStatusLabel, staleAgeSeconds, storageRows,
+    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, modelReadyLabel, modelSourceLabel, nodeModelsBadgeState,
+    nodeModelsStatusLabel, nodeStatusLabel, sectionReasonLabel, serviceFields, serviceStatusLabel, staleAgeSeconds,
+    storageRows,
 } from './node.ts';
 import { useNodeStatus } from './useNodeStatus.ts';
 
@@ -112,6 +113,79 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                             </dl>
                         </li>
                     </ul>
+                </section>
+
+                <section v-if="status.models" class="node-section" aria-labelledby="node-models-title">
+                    <div class="node-section-head">
+                        <h3 id="node-models-title">Локальные модели</h3>
+                        <span class="node-badge" :class="'state-' + nodeModelsBadgeState(status.models.status)">
+                            {{ nodeModelsStatusLabel(status.models.status) }}
+                        </span>
+                    </div>
+                    <ul class="node-list">
+                        <li class="node-item">
+                            <div class="node-item-head">
+                                <strong>Эмбеддинги документов</strong>
+                                <span class="node-badge" :class="'state-' + (status.models.embedding.ready ? 'ok' : 'down')">
+                                    {{ modelReadyLabel(status.models.embedding.ready) }}
+                                </span>
+                            </div>
+                            <dl class="node-grid compact">
+                                <div>
+                                    <dt>Модель</dt>
+                                    <dd>{{ status.models.embedding.model }}</dd>
+                                </div>
+                                <div v-if="status.models.embedding.dimensions">
+                                    <dt>Размерность</dt>
+                                    <dd>{{ status.models.embedding.dimensions }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Источник</dt>
+                                    <dd>{{ modelSourceLabel(status.models.embedding.source) }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Состояние</dt>
+                                    <dd>{{ status.models.embedding.active ? 'Активна' : 'Отключена' }}</dd>
+                                </div>
+                            </dl>
+                        </li>
+                        <li class="node-item">
+                            <div class="node-item-head">
+                                <strong>Реранкер</strong>
+                                <span class="node-badge" :class="'state-' + (status.models.reranker.ready ? 'ok' : 'down')">
+                                    {{ modelReadyLabel(status.models.reranker.ready) }}
+                                </span>
+                            </div>
+                            <dl class="node-grid compact">
+                                <div>
+                                    <dt>Модель</dt>
+                                    <dd>{{ status.models.reranker.model }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Источник</dt>
+                                    <dd>{{ modelSourceLabel(status.models.reranker.source) }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Состояние</dt>
+                                    <dd>{{ status.models.reranker.active ? 'Активна' : 'Отключена' }}</dd>
+                                </div>
+                            </dl>
+                        </li>
+                    </ul>
+                    <dl class="node-grid">
+                        <div>
+                            <dt>Генерация ответов</dt>
+                            <dd>{{ status.models.generation.provider ?? 'не выбрана' }} / {{ status.models.generation.model ?? 'не выбрана' }}</dd>
+                        </div>
+                        <div>
+                            <dt>Источник генерации</dt>
+                            <dd>{{ status.models.generation.external ? 'Внешний ИИ-сервис' : 'Локальная модель' }}</dd>
+                        </div>
+                        <div>
+                            <dt>API-ключ</dt>
+                            <dd>{{ keyStatusLabel({ configured: status.models.generation.keyConfigured }) }}</dd>
+                        </div>
+                    </dl>
                 </section>
 
                 <section class="node-section" aria-labelledby="node-storage-title">
