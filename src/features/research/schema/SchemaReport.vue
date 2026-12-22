@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { NAlert } from 'naive-ui';
-import type { ReportDefinition } from '../api/contract.ts';
+import type { ReportDefinition } from '../../../api/contract.ts';
 
-import type { GeoContextApi } from '../api/api.ts';
-import { isKey, same, isRecord, type VersionRef } from '../api/contract.ts';
-import Source from '../modules/reports/Source.vue';
-import GeoMap from '../modules/map/GeoMap.vue';
-import ExportButtons from '../modules/reports/ExportButtons.vue';
+import type { GeoContextApi } from '../../../api/api.ts';
+import { isKey, same, isRecord, type VersionRef } from '../../../api/contract.ts';
+import Source from '../../evidence/Source.vue';
+import GeoMap from '../../map/GeoMap.vue';
+import ExportButtons from '../ExportButtons.vue';
 
 const props = defineProps<{ report: ReportDefinition; api: GeoContextApi }>();
 function linked(value: unknown): value is VersionRef[] {

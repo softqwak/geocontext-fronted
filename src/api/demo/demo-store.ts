@@ -1,10 +1,10 @@
-import { ApiError } from '../api/api.ts';
-import { parseGeo } from '../modules/map/geo.ts';
-import { same, finished, isRagUpdate, ragFields, type ReportDefinition, type Run, content } from '../api/contract.ts';
+import { ApiError } from '../api.ts';
+import { parseGeo } from '../../features/map/geo.ts';
+import { same, finished, isRagUpdate, ragFields, type ReportDefinition, type Run, content } from '../contract.ts';
 import type {
     Content, FormDefinition, LlmKeyInput, LlmKeyStatus, Material, NodeStatus, Operation, OperationDefinition,
     PersonalStats, RagConfig, RagUpdate, RagUpdateResult, Research, RunSummary, StatsPeriodKind, VersionRef,
-} from '../api/contract.ts';
+} from '../contract.ts';
 
 type Entry = { material: Material; text: string };
 type Job = { run: Run; key: string; fail: boolean; report?: ReportDefinition };

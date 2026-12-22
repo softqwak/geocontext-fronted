@@ -4,11 +4,11 @@
 
 ## Устройство модуля
 
-- `src/modules/account/Account.vue` — корневой компонент кабинета с внутренней навигацией по разделам.
-- `src/modules/account/Overview.vue` — раздел «Обзор» с личной статистикой.
-- `src/modules/account/AccountChart.vue` — графики на ECharts с модульными импортами (`echarts/core`, `echarts/charts`, `echarts/components`, `echarts/renderers`).
-- `src/modules/account/stats.ts` — чистые функции форматирования периодов, подписей, стоимости, состояний и данных графиков.
-- `src/modules/account/sections/` — контейнеры разделов кабинета: «Узел» объединяет обзор, карту сервисов и операции; «RAG» — настройки, ключи и проверочный поиск; «Связи» и «Копии» показывают заглушки будущих API.
+- `src/features/account/Account.vue` — корневой компонент кабинета с внутренней навигацией по разделам.
+- `src/features/account/Overview.vue` — раздел «Обзор» с личной статистикой.
+- `src/features/account/AccountChart.vue` — графики на ECharts с модульными импортами (`echarts/core`, `echarts/charts`, `echarts/components`, `echarts/renderers`).
+- `src/features/account/stats.ts` — чистые функции форматирования периодов, подписей, стоимости, состояний и данных графиков.
+- `src/features/account/sections/` — контейнеры разделов кабинета: «Узел» объединяет обзор, карту сервисов и операции; «RAG» — настройки, ключи и проверочный поиск; «Связи» и «Копии» показывают заглушки будущих API.
 
 Кабинет загружается лениво через `defineAsyncComponent` в `Workspace.vue`. Разделы и графики также подключаются динамическими импортами, поэтому ECharts и Vue Flow не попадают в стартовый бандл и загружаются только при открытии нужного раздела кабинета. Подробности разделов узла, RAG и операций находятся в [node-monitoring.md](node-monitoring.md) и [rag-and-operations.md](rag-and-operations.md).
 
@@ -24,7 +24,7 @@ type AccountSectionProps = {
 };
 ```
 
-Контейнеры в `src/modules/account/sections/` подключают компоненты этапов 5–6:
+Контейнеры в `src/features/account/sections/` подключают компоненты этапов 5–6:
 
 - «Узел» — `NodeOverview.vue`, `NodeServiceMap.vue` и `NodeOperations.vue`;
 - «RAG» — `RagSettings.vue`;

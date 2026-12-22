@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { shallowRef, ref, onMounted } from 'vue';
-import type { ReportDefinition, VersionRef } from '../api/contract.ts';
-import { ApiError, type GeoContextApi } from '../api/api.ts';
-import SchemaReport from '../schemas/SchemaReport.vue';
-import GeoMap from '../modules/map/GeoMap.vue';
+import type { ReportDefinition, VersionRef } from '../../api/contract.ts';
+import { ApiError, type GeoContextApi } from '../../api/api.ts';
+import SchemaReport from '../../features/research/schema/SchemaReport.vue';
+import GeoMap from '../../features/map/GeoMap.vue';
 
 const props = defineProps<{ api: GeoContextApi; run?: string; source?: VersionRef; geo?: boolean }>();
 const emit = defineEmits<{ expired: []; event: [text: string, failed: boolean] }>();

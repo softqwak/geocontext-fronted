@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ApiError, createHttpApi, isRouteUnavailable } from '../src/api/api.ts';
-import { createDemoApi } from '../src/mocks/demo-api.ts';
+import { createDemoApi } from '../src/api/demo/demo-api.ts';
 import {
     can, hasSecretField, isLlmKeyStatus, isLoginAgent, isLoginAgentList, isNodeStatus, isOperation,
     isOperationCatalog, isOperationPage, isPersonalStats, isRagConfig, isRagUpdateResult, isSession,

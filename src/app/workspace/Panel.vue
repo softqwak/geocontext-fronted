@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Icon from '../shared/Icon.vue';
+import Icon from '../../shared/Icon.vue';
 
 defineProps<{ title: string; side?: 'left' | 'right' }>();
 defineEmits<{ close: [] }>();

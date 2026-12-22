@@ -1,8 +1,8 @@
-import { parseGeo } from '../modules/map/geo.ts';
+import { parseGeo } from '../../features/map/geo.ts';
 import { demoStore } from './demo-store.ts';
-import { ApiError, readJson } from '../api/api.ts';
-import type { GeoContextApi } from '../api/api.ts';
-import { isForm, isReport, ownerCapabilities, viewerCapabilities, type Capabilities } from '../api/contract.ts';
+import { ApiError, readJson } from '../api.ts';
+import type { GeoContextApi } from '../api.ts';
+import { isForm, isReport, ownerCapabilities, viewerCapabilities, type Capabilities } from '../contract.ts';
 
 const sessionKey = 'geocontext.demo.session.v1';
 

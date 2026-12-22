@@ -2,21 +2,21 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NModal } from 'naive-ui';
-import { ApiError, isRouteUnavailable, type GeoContextApi } from '../api/api.ts';
-import { dateLabel, type Capabilities, type Material, type VersionRef } from '../api/contract.ts';
+import { ApiError, isRouteUnavailable, type GeoContextApi } from '../../api/api.ts';
+import { dateLabel, type Capabilities, type Material, type VersionRef } from '../../api/contract.ts';
 import {
     canDerive, cloneStudy, runStateLabels,
     type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput,
-} from '../api/research-model.ts';
-import ResearchCatalog from '../modules/research/ResearchCatalog.vue';
-import Editor from '../modules/research/Editor.vue';
-import ResearchStart from '../modules/research/ResearchStart.vue';
-import ResearchStatement from '../modules/research/ResearchStatement.vue';
-import ResearchMapPage from '../modules/research/ResearchMapPage.vue';
-import Library from '../modules/library/Library.vue';
-import Grip from '../shared/Grip.vue';
-import Icon from '../shared/Icon.vue';
-import { diagnosticsTabs, settings, type DiagnosticsTab } from '../shared/settings.ts';
+} from '../../api/research-model.ts';
+import ResearchCatalog from '../../features/research/ResearchCatalog.vue';
+import Editor from '../../features/research/Editor.vue';
+import ResearchStart from '../../features/research/ResearchStart.vue';
+import ResearchStatement from '../../features/research/ResearchStatement.vue';
+import ResearchMapPage from '../../features/research/ResearchMapPage.vue';
+import Library from '../../features/library/Library.vue';
+import Grip from '../../shared/Grip.vue';
+import Icon from '../../shared/Icon.vue';
+import { diagnosticsTabs, settings, type DiagnosticsTab } from '../../shared/settings.ts';
 import Explorer from './Explorer.vue';
 import Inspector from './Inspector.vue';
 import Panel from './Panel.vue';
@@ -24,7 +24,7 @@ import Reader from './Reader.vue';
 import CommandBar from './CommandBar.vue';
 import SettingsDialog from './SettingsDialog.vue';
 import { useLayout } from './layout.ts';
-const Account = defineAsyncComponent(() => import('../modules/account/Account.vue'));
+const Account = defineAsyncComponent(() => import('../../features/account/Account.vue'));
 import {
     activatePane as activatePaneState, activateTab, allTabs, closePane as closePaneState, closeTab as closeTabState,
     createInitialState, currentTab, cycleTab, mergePanes, moveActiveToOtherPane, moveTab as moveTabState,
@@ -32,7 +32,7 @@ import {
     type PaneState, type Tab,
 } from './panes.ts';
 import { invoke, shortcutLabel, type Command } from './commands.ts';
-import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
+import { resolveResearchActions, type ResearchActionId } from '../../features/research/actions.ts';
 
 const props = defineProps<{
     api: GeoContextApi; researchApi: ResearchApi; agent: string; capabilities: Capabilities; demo: boolean; busy: boolean; error: string;

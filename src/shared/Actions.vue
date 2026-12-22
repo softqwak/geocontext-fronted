@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { NDropdown } from 'naive-ui';
 import Icon from './Icon.vue';
-import { menuOptions, type MenuAction } from '../workspace/commands.ts';
+import { menuOptions, type MenuAction } from '../app/workspace/commands.ts';
 
 const props = defineProps<{ label: string; items: (string | MenuAction)[] }>();
 const emit = defineEmits<{ select: [label: string] }>();

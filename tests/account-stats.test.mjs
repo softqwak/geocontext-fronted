@@ -4,7 +4,7 @@ import {
     activityChartData, activityHasData, activityIsEmpty, attentionTarget, calendarDate, costCaption, costLabel,
     errorKindLabel, formatBytes, formatDateTime, formatMoney, periodLabel, periodRangeLabel, shouldAutoRefresh,
     shortDay, statsHasActivity, statsIsEmpty, statsPeriods, statsViewState, tariffPeriodLabel, tokenChartData,
-} from '../src/modules/account/stats.ts';
+} from '../src/features/account/stats.ts';
 
 function day(date, patch = {}) {
     return {

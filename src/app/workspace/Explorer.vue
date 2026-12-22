@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { Material, VersionRef } from '../api/contract.ts';
-import type { GeoContextApi } from '../api/api.ts';
-import type { ResearchStudy } from '../api/research-model.ts';
-import MaterialActions from '../modules/library/MaterialActions.vue';
-import Actions from '../shared/Actions.vue';
-import { resolveResearchActions, type ResearchActionId } from '../modules/research/actions.ts';
+import type { Material, VersionRef } from '../../api/contract.ts';
+import type { GeoContextApi } from '../../api/api.ts';
+import type { ResearchStudy } from '../../api/research-model.ts';
+import MaterialActions from '../../features/library/MaterialActions.vue';
+import Actions from '../../shared/Actions.vue';
+import { resolveResearchActions, type ResearchActionId } from '../../features/research/actions.ts';
 
 const props = defineProps<{
     api: GeoContextApi;

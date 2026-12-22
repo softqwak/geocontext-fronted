@@ -4,10 +4,10 @@ import { ApiError, createHttpApi } from '../src/api/api.ts';
 import {
     changedRagFields, formRequiresReindex, isRagDirty, mapServerRagFieldErrors, ragFormFromConfig,
     ragUpdateFromForm, reindexChangedFields, requiresReindex, validateRagForm,
-} from '../src/modules/account/rag.ts';
+} from '../src/features/account/rag.ts';
 import {
     canLaunchOperation, isActiveOperation, operationBlockedLabel, operationStateLabels, operationStateTone,
-} from '../src/modules/account/operations.ts';
+} from '../src/features/account/operations.ts';
 import { ownerCapabilities, viewerCapabilities } from '../src/api/contract.ts';
 
 const config = {

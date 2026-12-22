@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ApiError, createHttpApi } from '../src/api/api.ts';
-import { createDemoApi } from '../src/mocks/demo-api.ts';
-import { normalizeAgentUrl } from '../src/shared/agent-url.ts';
+import { createDemoApi } from '../src/api/demo/demo-api.ts';
+import { normalizeAgentUrl } from '../src/features/session/agent-url.ts';
 
 test('Demo uses only fixture URLs, never sends credentials, and clears its session', async () => {
     const storage = new Map();

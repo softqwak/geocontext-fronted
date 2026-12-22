@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue';
-import { settings, resetLayoutSettings } from '../shared/settings.ts';
+import { settings, resetLayoutSettings } from '../../shared/settings.ts';
 
 export const defaults = {
     left: true, right: true, bottom: true, width: 248, inspector: 268, height: 145, density: 0,

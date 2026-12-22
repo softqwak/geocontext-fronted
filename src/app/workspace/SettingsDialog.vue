@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
-import Icon from '../shared/Icon.vue';
+import Icon from '../../shared/Icon.vue';
 import {
     colorPresets, diagnosticsTabs, resetSettings, settings, sortOptions,
     type ListView, type ThemeMode,
-} from '../shared/settings.ts';
+} from '../../shared/settings.ts';
 
 const show = defineModel<boolean>('show', { default: false });
 const emit = defineEmits<{ resetLayout: [] }>();

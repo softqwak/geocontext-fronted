@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { createDemoApi } from '../src/mocks/demo-api.ts';
+import { createDemoApi } from '../src/api/demo/demo-api.ts';
 import { isNodeStatus } from '../src/api/contract.ts';
 import {
     ageLabel, availabilityLabel, buildServiceGraph, demoExampleAllowed, formatBytes, formatCost, formatNumber,
     isNodeStale, keyStatusLabel, llmCostLabel, nodeStatusLabel, operationDetail, operationStateLabel,
     pollDelayMs, sectionReasonLabel, serviceFields, serviceMetrics, serviceStatusLabel, staleAgeSeconds,
     storageRows,
-} from '../src/modules/account/node.ts';
+} from '../src/features/account/node.ts';
 
 function memoryStorage() {
     const map = new Map();
@@ -214,19 +214,19 @@ test('Operation journal labels summarize result, failure and progress', () => {
 test('Node section components share the account props contract and stay read-only', async () => {
     const names = ['NodeOverview.vue', 'NodeServiceMap.vue', 'NodeConnections.vue', 'NodeReplicas.vue'];
     for (const name of names) {
-        const text = await readFile(new URL('../src/modules/account/' + name, import.meta.url), 'utf8');
+        const text = await readFile(new URL('../src/features/account/' + name, import.meta.url), 'utf8');
         assert.match(text, /defineProps<\{ api: GeoContextApi; capabilities: Capabilities; demo: boolean \}>\(\)/);
         assert.match(text, /useNodeStatus\(/);
         for (const mutation of ['updateRag', 'setLlmKey', 'removeLlmKey', 'startOperation']) {
             assert.equal(text.includes(mutation), false, name + ' must not call ' + mutation);
         }
     }
-    const map = await readFile(new URL('../src/modules/account/NodeServiceMap.vue', import.meta.url), 'utf8');
+    const map = await readFile(new URL('../src/features/account/NodeServiceMap.vue', import.meta.url), 'utf8');
     assert.match(map, /from '@xyflow\/vue'/);
     assert.match(map, /@xyflow\/vue\/style\.css/);
     assert.match(map, /buildServiceGraph/);
     for (const stub of ['NodeConnections.vue', 'NodeReplicas.vue']) {
-        const text = await readFile(new URL('../src/modules/account/' + stub, import.meta.url), 'utf8');
+        const text = await readFile(new URL('../src/features/account/' + stub, import.meta.url), 'utf8');
         assert.match(text, /demoExampleAllowed/);
         assert.match(text, /sectionReasonLabel/);
         assert.match(text, /Возможность не подключена/);

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { NDrawer, NDrawerContent, NDropdown, NModal, NPopover } from 'naive-ui';
 import { menuOptions, invoke, shortcut, shortcutLabel, type Command } from './commands.ts';
-import Icon from '../shared/Icon.vue';
+import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
     commands: Command[];

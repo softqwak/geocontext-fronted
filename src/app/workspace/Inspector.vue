@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import type { GeoContextApi } from '../api/api.ts';
-import { dateLabel, indexLabels, type Material, type VersionRef } from '../api/contract.ts';
-import { agentOf, materialKindLabels, rightLabels, type ResearchStudy } from '../api/research-model.ts';
-import CopyableId from '../shared/CopyableId.vue';
-import AuthorChip from '../modules/research/AuthorChip.vue';
-import PolicyBadge from '../modules/research/PolicyBadge.vue';
+import type { GeoContextApi } from '../../api/api.ts';
+import { dateLabel, indexLabels, type Material, type VersionRef } from '../../api/contract.ts';
+import { agentOf, materialKindLabels, rightLabels, type ResearchStudy } from '../../api/research-model.ts';
+import CopyableId from '../../shared/CopyableId.vue';
+import AuthorChip from '../../features/research/AuthorChip.vue';
+import PolicyBadge from '../../features/research/PolicyBadge.vue';
 
 const props = defineProps<{
     api: GeoContextApi;

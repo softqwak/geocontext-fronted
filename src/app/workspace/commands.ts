@@ -1,6 +1,6 @@
 import { h } from 'vue';
 import type { DropdownDividerOption, DropdownGroupOption, DropdownOption } from 'naive-ui';
-import type { IconName } from '../shared/icons.ts';
+import type { IconName } from '../../shared/icons.ts';
 
 export type Command = {
     group: string;

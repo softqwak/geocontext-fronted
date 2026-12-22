@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NAlert, NCheckbox, NFormItem, NInput, NInputNumber, NSelect } from 'naive-ui';
-import { supportedField } from '../api/contract.ts';
-import type { FieldValue, FormDefinition } from '../api/contract.ts';
+import { supportedField } from '../../../api/contract.ts';
+import type { FieldValue, FormDefinition } from '../../../api/contract.ts';
 
 const props = defineProps<{ definition: FormDefinition; prefix: number }>();
 const values = defineModel<Map<string, FieldValue>>({ required: true });

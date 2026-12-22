@@ -4,12 +4,12 @@
 
 ## Файлы
 
-- `src/modules/account/node.ts` — чистые функции подписей, форматирования и преобразования `NodeStatus` в узлы и рёбра Vue Flow.
-- `src/modules/account/useNodeStatus.ts` — загрузка `api.node()`, автообновление только при видимой вкладке, признак устаревания и ручной повтор.
-- `src/modules/account/NodeOverview.vue` — обзор узла.
-- `src/modules/account/NodeServiceMap.vue` — карта сервисов на `@xyflow/vue`.
-- `src/modules/account/NodeConnections.vue` — заглушка раздела «Связи».
-- `src/modules/account/NodeReplicas.vue` — заглушка раздела «Копии».
+- `src/features/account/node.ts` — чистые функции подписей, форматирования и преобразования `NodeStatus` в узлы и рёбра Vue Flow.
+- `src/features/account/useNodeStatus.ts` — загрузка `api.node()`, автообновление только при видимой вкладке, признак устаревания и ручной повтор.
+- `src/features/account/NodeOverview.vue` — обзор узла.
+- `src/features/account/NodeServiceMap.vue` — карта сервисов на `@xyflow/vue`.
+- `src/features/account/NodeConnections.vue` — заглушка раздела «Связи».
+- `src/features/account/NodeReplicas.vue` — заглушка раздела «Копии».
 - `tests/node-monitoring.test.mjs` — модульные тесты чистых функций, графа и пропс-контракта компонентов.
 
 ## Единый пропс-контракт

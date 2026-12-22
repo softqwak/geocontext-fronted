@@ -4,8 +4,8 @@ import { computed, watch, nextTick, onMounted, onUnmounted, ref, shallowRef } fr
 import { NAlert, NButton, NTag, NModal } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
 import { dateLabel, finished, states, type ReportDefinition, type Run, type RunSummary, type VersionRef } from '../../api/contract.ts';
-import SchemaReport from '../../schemas/SchemaReport.vue';
-import Source from '../reports/Source.vue';
+import SchemaReport from './schema/SchemaReport.vue';
+import Source from '../evidence/Source.vue';
 
 const props = defineProps<{ api: GeoContextApi; demo: boolean; study?: VersionRef; active: boolean; disabled: boolean; uid: number; run?: string }>();
 const emit = defineEmits<{ expired: []; lock: [value: boolean]; refresh: []; report: [id: string]; event: [text: string, error: boolean] }>();

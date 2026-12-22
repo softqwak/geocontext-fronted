@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ExportButtons from '../reports/ExportButtons.vue';
+import ExportButtons from './ExportButtons.vue';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { NAlert, NButton, NDropdown, NModal, NPopover } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
@@ -9,7 +9,7 @@ import Icon from '../../shared/Icon.vue';
 import StudyCells from './StudyCells.vue';
 import StudyCard from './StudyCard.vue';
 import DataGrid from '../../shared/DataGrid.vue';
-import { menuOptions } from '../../workspace/commands.ts';
+import { menuOptions } from '../../app/workspace/commands.ts';
 import { resolveResearchActions, type ResearchActionId } from './actions.ts';
 
 const props = defineProps<{ api: GeoContextApi; list: Research[]; materials?: Material[]; selected?: string; reload: () => Promise<void>;

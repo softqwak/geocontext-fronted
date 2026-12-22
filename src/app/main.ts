@@ -26,9 +26,9 @@ const router = createRouter({
 });
 
 async function start() {
-    const api = __DEMO__ ? (await import('../mocks/demo-api.ts')).createDemoApi() : createHttpApi();
+    const api = __DEMO__ ? (await import('../api/demo/demo-api.ts')).createDemoApi() : createHttpApi();
     const researchApi = __DEMO__
-        ? (await import('../mocks/research-demo.ts')).createDemoResearchApi(api)
+        ? (await import('../api/demo/research-demo.ts')).createDemoResearchApi(api)
         : createHttpResearchApi();
     const app = createApp(App, { api, researchApi, demo: __DEMO__ }).use(router);
     await router.isReady();

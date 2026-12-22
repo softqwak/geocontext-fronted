@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDemoApi } from '../src/mocks/demo-api.ts';
+import { createDemoApi } from '../src/api/demo/demo-api.ts';
 import { createHttpApi } from '../src/api/api.ts';
-import { draftWriter } from '../src/modules/research/draft.ts';
-import { parseGeo } from '../src/modules/map/geo.ts';
+import { draftWriter } from '../src/features/research/draft.ts';
+import { parseGeo } from '../src/features/map/geo.ts';
 import { content } from '../src/api/contract.ts';
 
 async function fixture() {

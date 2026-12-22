@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     activatePane, activateTab, allTabs, closePane, closeTab, createInitialState, currentTab, cycleTab,
     mergePanes, moveActiveToOtherPane, moveTab, pinTab, reorderTab, resolveRoute, setTabSaved, splitPane, tabById,
-} from '../src/workspace/panes.ts';
+} from '../src/app/workspace/panes.ts';
 
 const route = (path, kind = 'editor', extra = {}) => ({ kind, path, id: extra.id ?? path.split('/').at(-1), ...extra });
 

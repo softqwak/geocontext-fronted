@@ -2,9 +2,9 @@
 // политики, контрагенты, GeoJSON, шаблоны, запуски, расхождение и отчёты.
 // Хранилище изолировано от старой demo-библиотеки API v1.
 
-import { ApiError } from '../api/api.ts';
-import type { Session } from '../api/contract.ts';
-import { parseGeo } from '../modules/map/geo.ts';
+import { ApiError } from '../api.ts';
+import type { Session } from '../contract.ts';
+import { parseGeo } from '../../features/map/geo.ts';
 import {
     agentFromDid, buildStatementProposal, cloneAuthor, cloneMaterial, clonePolicy, cloneQuestion,
     cloneSignature, cloneStatement, cloneStatementContext, cloneStatementSource, cloneStudy, computeStatementFreshness,
@@ -19,7 +19,7 @@ import {
     type Statement, type StatementContext, type StatementFreshness, type StatementProposal,
     type StatementResultCandidate, type StatementResultKey, type StatementResultSource, type StatementSnapshot,
     type StudyInput, type StudySnapshot, type PolicyDraft as DraftPolicy,
-} from '../api/research-model.ts';
+} from '../research-model.ts';
 
 type StoredMaterial = MaterialVersion & { content: MaterialContent };
 type Database = {

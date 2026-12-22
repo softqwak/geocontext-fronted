@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDemoApi } from '../src/mocks/demo-api.ts';
-import { createDemoResearchApi, createUnavailableResearchApi } from '../src/mocks/research-demo.ts';
+import { createDemoApi } from '../src/api/demo/demo-api.ts';
+import { createDemoResearchApi, createUnavailableResearchApi } from '../src/api/demo/research-demo.ts';
 import { createHttpResearchApi } from '../src/api/research-http.ts';
 import {
     cloneStudy, fullPermissions, launchBlockReason, policyLabel, questionStatus, readinessIssues,
