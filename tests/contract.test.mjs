@@ -11,7 +11,9 @@ const ajv = new Ajv2020({ strict: false });
 
 test('OpenAPI 3.1 references resolve and operation IDs are unique', async () => {
     const spec = await SwaggerParser.validate(fileURLToPath(new URL('../contract/openapi.json', import.meta.url)));
-    const ids = Object.values(spec.paths).flatMap(path => Object.values(path).map(operation => operation.operationId));
+    const ids = Object.values(spec.paths).flatMap(path => Object.values(path)
+        .filter(item => item && typeof item === 'object' && typeof item.operationId === 'string')
+        .map(operation => operation.operationId));
     assert.equal(new Set(ids).size, ids.length);
     assert.ok(ids.includes('getForm') && ids.includes('confirmSources'));
 });

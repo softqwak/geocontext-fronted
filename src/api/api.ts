@@ -105,6 +105,13 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         headers: { ...headers, ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), Accept: accept + ', application/problem+json' },
     });
 
+    // Личный кабинет использует новый контракт API v2; остальные методы кабинета пока остаются на совместимом v1.
+    const sendV2 = (path: string, method = 'GET', body?: object, headers = {}, accept = 'application/json') => request('/api/v2' + path, {
+        method, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+        cache: 'no-store', body: body instanceof FormData ? body : JSON.stringify(body),
+        headers: { ...headers, ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), Accept: accept + ', application/problem+json' },
+    });
+
     async function snapshot(response: Response) {
         const data = await readJson(response, isResearch);
         const etag = response.headers.get('etag');
@@ -128,8 +135,8 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         } while (true);
         return items;
     }
-    const pages = (path: string, params = {}) => (cursor?: string) =>
-        send(path + '?' + new URLSearchParams(cursor === undefined ? params : { ...params, cursor }));
+    const pages = (path: string, params = {}, sender = send) => (cursor?: string) =>
+        sender(path + '?' + new URLSearchParams(cursor === undefined ? params : { ...params, cursor }));
     const research = (id: string) => '/researches/' + encodeURIComponent(id);
     const run = (id: string) => '/runs/' + encodeURIComponent(id);
     const material = ({ id, version }: VersionRef) => '/materials/' + encodeURIComponent(id) + '/' + version;
@@ -199,34 +206,34 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         },
         async stats(period, timezone) {
             const query = new URLSearchParams({ period, timezone });
-            return readJson(await send('/me/stats?' + query), isPersonalStats);
+            return readJson(await sendV2('/me/stats?' + query), isPersonalStats);
         },
         async node() {
-            return readJson(await send('/node'), isNodeStatus);
+            return readJson(await sendV2('/node'), isNodeStatus);
         },
         async rag() {
-            return readJson(await send('/node/rag'), isRagConfig);
+            return readJson(await sendV2('/node/rag'), isRagConfig);
         },
         async updateRag(body) {
-            return readJson(await send('/node/rag', 'PUT', body), isRagUpdateResult);
+            return readJson(await sendV2('/node/rag', 'PUT', body), isRagUpdateResult);
         },
         async setLlmKey(body, key) {
-            return readJson(await send('/node/llm/key', 'PUT', body, keyed(key)), isLlmKeyStatus);
+            return readJson(await sendV2('/node/llm/key', 'PUT', body, keyed(key)), isLlmKeyStatus);
         },
         async removeLlmKey() {
-            const response = await send('/node/llm/key', 'DELETE');
+            const response = await sendV2('/node/llm/key', 'DELETE');
             if (response.status !== 204) await readJson(response, (_): _ is never => false);
         },
         async operations() {
-            const catalog = await readJson(await send('/node/operations'), isOperationCatalog);
+            const catalog = await readJson(await sendV2('/node/operations'), isOperationCatalog);
             return catalog.items;
         },
         async startOperation(operationId, key) {
-            return readJson(await send('/operations', 'POST', { operationId }, keyed(key)), isOperation);
+            return readJson(await sendV2('/operations', 'POST', { operationId }, keyed(key)), isOperation);
         },
         async operation(id) {
-            return readJson(await send('/operations/' + encodeURIComponent(id)), isOperation);
+            return readJson(await sendV2('/operations/' + encodeURIComponent(id)), isOperation);
         },
-        operationLog: () => list(pages('/operations'), isOperation),
+        operationLog: () => list(pages('/operations', {}, sendV2), isOperation),
     };
 }

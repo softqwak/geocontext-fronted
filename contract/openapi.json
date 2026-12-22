@@ -2950,6 +2950,11 @@
       }
     },
     "/me/stats": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "getPersonalStats",
         "summary": "Получить личную статистику текущего агента",
@@ -3003,6 +3008,11 @@
       }
     },
     "/node": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "getNode",
         "summary": "Получить состояние узла",
@@ -3028,6 +3038,11 @@
       }
     },
     "/node/rag": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "getRagConfig",
         "summary": "Получить конфигурацию RAG узла",
@@ -3094,6 +3109,11 @@
       }
     },
     "/node/llm/key": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "put": {
         "operationId": "setLlmKey",
         "summary": "Записать или заменить ключ LLM",
@@ -3169,6 +3189,11 @@
       }
     },
     "/node/operations": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "listNodeOperations",
         "summary": "Получить каталог операций узла",
@@ -3194,6 +3219,11 @@
       }
     },
     "/operations": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "listOperations",
         "summary": "Получить журнал операций",
@@ -3304,6 +3334,11 @@
       }
     },
     "/operations/{id}": {
+      "servers": [
+        {
+          "url": "/api/v2"
+        }
+      ],
       "get": {
         "operationId": "getOperation",
         "summary": "Получить статус операции",

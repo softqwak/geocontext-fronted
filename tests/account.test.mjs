@@ -44,6 +44,9 @@ test('OpenAPI documents account routes, codes, idempotency and write-only key', 
     for (const [path, method, operationId] of expected) {
         assert.equal(spec.paths[path]?.[method]?.operationId, operationId, path + ' ' + method);
     }
+    for (const path of ['/me/stats', '/node', '/node/rag', '/node/llm/key', '/node/operations', '/operations', '/operations/{id}']) {
+        assert.equal(spec.paths[path].servers?.[0]?.url, '/api/v2', path + ' uses v2');
+    }
     const updateRag = spec.paths['/node/rag'].put.responses;
     for (const code of ['200', '401', '403', '409', '422']) assert.ok(updateRag[code], 'RAG ' + code);
     const setKey = spec.paths['/node/llm/key'].put;
@@ -324,17 +327,17 @@ test('HTTP client and demo adapter share the interface and send approved request
     const http = createHttpApi(async (url, init) => {
         const method = init.method ?? 'GET';
         calls.push({ url, method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined });
-        if (url === '/api/v1/me/stats?period=30d&timezone=Europe%2FMoscow') return Response.json(stats);
-        if (url === '/api/v1/node' && method === 'GET') return Response.json(node);
-        if (url === '/api/v1/node/rag' && method === 'GET') return Response.json(rag);
-        if (url === '/api/v1/node/rag' && method === 'PUT') return Response.json(ragResult);
-        if (url === '/api/v1/node/llm/key' && method === 'PUT') return Response.json(keyStatus);
-        if (url === '/api/v1/node/llm/key' && method === 'DELETE') return new Response(null, { status: 204 });
-        if (url === '/api/v1/node/operations') return Response.json({ demo: true, items: catalog });
-        if (url === '/api/v1/operations' && method === 'POST') return Response.json(started, { status: 202 });
-        if (url === '/api/v1/operations?') return Response.json({ items: firstPage, nextCursor: 'next' });
-        if (url === '/api/v1/operations?cursor=next') return Response.json({ items: secondPage, nextCursor: null });
-        if (url === '/api/v1/operations/' + encodeURIComponent(started.id)) return Response.json(operation);
+        if (url === '/api/v2/me/stats?period=30d&timezone=Europe%2FMoscow') return Response.json(stats);
+        if (url === '/api/v2/node' && method === 'GET') return Response.json(node);
+        if (url === '/api/v2/node/rag' && method === 'GET') return Response.json(rag);
+        if (url === '/api/v2/node/rag' && method === 'PUT') return Response.json(ragResult);
+        if (url === '/api/v2/node/llm/key' && method === 'PUT') return Response.json(keyStatus);
+        if (url === '/api/v2/node/llm/key' && method === 'DELETE') return new Response(null, { status: 204 });
+        if (url === '/api/v2/node/operations') return Response.json({ demo: true, items: catalog });
+        if (url === '/api/v2/operations' && method === 'POST') return Response.json(started, { status: 202 });
+        if (url === '/api/v2/operations?') return Response.json({ items: firstPage, nextCursor: 'next' });
+        if (url === '/api/v2/operations?cursor=next') return Response.json({ items: secondPage, nextCursor: null });
+        if (url === '/api/v2/operations/' + encodeURIComponent(started.id)) return Response.json(operation);
         throw new Error('Unexpected request ' + method + ' ' + url);
     });
 
@@ -357,13 +360,13 @@ test('HTTP client and demo adapter share the interface and send approved request
     assert.deepEqual(await http.operation(started.id), operation);
     assert.deepEqual(await http.operationLog(), log);
 
-    assert.equal(calls[0].url, '/api/v1/me/stats?period=30d&timezone=Europe%2FMoscow');
+    assert.equal(calls[0].url, '/api/v2/me/stats?period=30d&timezone=Europe%2FMoscow');
     assert.equal(calls[0].method, 'GET');
-    assert.equal(calls.find(call => call.url === '/api/v1/node/llm/key' && call.method === 'PUT').headers['Idempotency-Key'], 'http-key');
-    assert.deepEqual(calls.find(call => call.url === '/api/v1/operations' && call.method === 'POST').body, { operationId: 'reindex-library' });
-    assert.equal(calls.find(call => call.url === '/api/v1/operations' && call.method === 'POST').headers['Idempotency-Key'], 'http-op');
-    assert.ok(calls.some(call => call.url === '/api/v1/operations?cursor=next'));
-    assert.ok(calls.some(call => call.url === '/api/v1/operations/' + encodeURIComponent(started.id)));
+    assert.equal(calls.find(call => call.url === '/api/v2/node/llm/key' && call.method === 'PUT').headers['Idempotency-Key'], 'http-key');
+    assert.deepEqual(calls.find(call => call.url === '/api/v2/operations' && call.method === 'POST').body, { operationId: 'reindex-library' });
+    assert.equal(calls.find(call => call.url === '/api/v2/operations' && call.method === 'POST').headers['Idempotency-Key'], 'http-op');
+    assert.ok(calls.some(call => call.url === '/api/v2/operations?cursor=next'));
+    assert.ok(calls.some(call => call.url === '/api/v2/operations/' + encodeURIComponent(started.id)));
 });
 
 test('HTTP client degrades on old session and missing routes, and rejects secret response', async () => {
@@ -371,9 +374,9 @@ test('HTTP client degrades on old session and missing routes, and rejects secret
     const problem404 = Response.json({ title: 'Не найдено', status: 404, code: 'not_found' }, { status: 404 });
     const http = createHttpApi(async (url, init) => {
         if (url === '/api/v1/session') return Response.json(oldSession);
-        if (url === '/api/v1/node') return problem404.clone();
+        if (url === '/api/v2/node') return problem404.clone();
         if (url === '/api/v1/researches?archived=false') return Response.json({ items: [], nextCursor: null });
-        if (url === '/api/v1/node/rag') {
+        if (url === '/api/v2/node/rag') {
             return Response.json({ version: 1, enabled: true, apiKey: 'sk-leak' });
         }
         throw new Error('Unexpected request ' + (init.method ?? 'GET') + ' ' + url);
