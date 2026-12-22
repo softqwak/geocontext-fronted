@@ -694,7 +694,9 @@ defineExpose({ canLeave, dirty });
         <n-modal :show="keyDialog" preset="card" title="Ключ LLM" style="width:min(560px,94vw)"
             @update:show="setKeyDialog">
             <div v-if="keyDialog" class="stack">
-                <small>Ключ сохраняется на сервере в зашифрованном виде и после сохранения не возвращается в браузер.</small>
+                <small>Ключ сохраняется на сервере в зашифрованном виде и после сохранения не возвращается в браузер.
+                    Для внешнего провайдера вопрос и найденные фрагменты отправляются через разрешённый шлюз выбранному API;
+                    сохранение ключа подтверждает это согласие.</small>
                 <div class="rag-field">
                     <label for="llm-key-provider">Провайдер</label>
                     <select id="llm-key-provider" v-model="keyProvider" :disabled="keyBusy">
