@@ -56,6 +56,21 @@ export function createDemoApi(
         async loginAgents() {
             return [];
         },
+        async agents() {
+            return { items: [], requests: [] };
+        },
+        async trustAgent() {
+            await requireOwner();
+            throw new ApiError(503, 'not_connected');
+        },
+        async removeAgent() {
+            await requireOwner();
+            throw new ApiError(503, 'not_connected');
+        },
+        async dismissAgentRequest() {
+            await requireOwner();
+            return { items: [], requests: [] };
+        },
         async signIn() {
             storage.setItem(sessionKey, String(now() + 60 * 60 * 1000));
             return (await session())!;

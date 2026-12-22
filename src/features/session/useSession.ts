@@ -31,7 +31,7 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
         if (error instanceof ApiError) {
             if (error.status === 429) return 'Слишком много попыток входа. Подождите и повторите.';
             if (error.code === 'invalid_agent') return agentUrlError;
-            if (error.code === 'unknown_agent') return 'Этот агент не подключён к узлу как доверенный.';
+            if (error.code === 'unknown_agent') return 'Агент не подключён. Заявка на подключение отправлена владельцу узла, подтвердите агента в личном кабинете.';
             if (error.status === 403) return 'Узел отклонил запрос входа. Проверьте адрес кабинета и повторите.';
             if (error.status >= 500 || error.code === 'unsupported_response') {
                 return 'API узла недоступен. Повторите попытку позже.';

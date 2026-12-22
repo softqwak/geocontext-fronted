@@ -17,6 +17,59 @@ export type Session = {
 
 export type LoginAgent = { name: string; url: string };
 
+export type TrustedAgent = {
+    name: string;
+    url: string;
+    did: string;
+    source: 'config' | 'cabinet';
+    addedAt: string | null;
+};
+
+export type AgentRequest = {
+    url: string;
+    attempts: number;
+    firstSeenAt: string;
+    lastSeenAt: string;
+};
+
+export type AgentDirectory = {
+    items: TrustedAgent[];
+    requests: AgentRequest[];
+};
+
+function validAgentUrl(value: unknown) {
+    if (typeof value !== 'string') return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.username === '' && url.password === ''
+            && url.pathname === '/' && url.search === '' && url.hash === '';
+    } catch {
+        return false;
+    }
+}
+
+export function isTrustedAgent(value: unknown): value is TrustedAgent {
+    return isRecord(value) && typeof value.name === 'string' && value.name.trim().length > 0
+        && value.name.length <= 200 && validAgentUrl(value.url)
+        && typeof value.did === 'string' && value.did.startsWith('did:cybercore:') && value.did.length <= 200
+        && (value.source === 'config' || value.source === 'cabinet')
+        && (value.addedAt === null || isDateTime(value.addedAt))
+        && !hasSecretField(value);
+}
+
+export function isAgentRequest(value: unknown): value is AgentRequest {
+    return isRecord(value) && validAgentUrl(value.url)
+        && isNonNegativeInt(value.attempts) && value.attempts >= 1
+        && isDateTime(value.firstSeenAt) && isDateTime(value.lastSeenAt)
+        && !hasSecretField(value);
+}
+
+export function isAgentDirectory(value: unknown): value is AgentDirectory {
+    return isRecord(value) && Array.isArray(value.items) && value.items.every(isTrustedAgent)
+        && Array.isArray(value.requests) && value.requests.every(isAgentRequest)
+        && !hasSecretField(value);
+}
+
 const noRights: Capabilities = { viewNode: false, manageNode: false, manageRag: false, manageKeys: false };
 export const ownerCapabilities: Capabilities = { viewNode: true, manageNode: true, manageRag: true, manageKeys: true };
 export const viewerCapabilities: Capabilities = { viewNode: true, manageNode: false, manageRag: false, manageKeys: false };

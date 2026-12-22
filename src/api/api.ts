@@ -1,12 +1,12 @@
 import {
     isStatus, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession,
     isPersonalStats, isNodeStatus, isRagConfig, isRagUpdateResult, isLlmKeyStatus, isOperationCatalog,
-    isOperation, isLoginAgentList,
+    isOperation, isLoginAgentList, isAgentDirectory,
 } from './contract.ts';
 import type {
     Content, Snapshot, Research, Hit, Mode, Material, RunSummary, Run, VersionRef, FormDefinition, ReportDefinition,
     Session, LoginAgent, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate, RagUpdateResult, LlmKeyInput,
-    LlmKeyStatus, OperationDefinition, Operation,
+    LlmKeyStatus, OperationDefinition, Operation, AgentDirectory,
 } from './contract.ts';
 
 export interface GeoContextApi {
@@ -43,6 +43,10 @@ export interface GeoContextApi {
     startOperation(operationId: string, key: string): Promise<Operation>;
     operation(id: string): Promise<Operation>;
     operationLog(): Promise<Operation[]>;
+    agents(): Promise<AgentDirectory>;
+    trustAgent(body: { name: string; url: string; did: string }): Promise<AgentDirectory>;
+    removeAgent(url: string): Promise<AgentDirectory>;
+    dismissAgentRequest(url: string): Promise<AgentDirectory>;
 }
 
 export class ApiError extends Error {
@@ -243,5 +247,17 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
             return readJson(await sendV2('/operations/' + encodeURIComponent(id)), isOperation);
         },
         operationLog: () => list(pages('/operations', {}, sendV2), isOperation),
+        async agents() {
+            return readJson(await sendV2('/agents'), isAgentDirectory);
+        },
+        async trustAgent(body) {
+            return readJson(await sendV2('/agents', 'POST', body), isAgentDirectory);
+        },
+        async removeAgent(url) {
+            return readJson(await sendV2('/agents/remove', 'POST', { url }), isAgentDirectory);
+        },
+        async dismissAgentRequest(url) {
+            return readJson(await sendV2('/agents/requests/dismiss', 'POST', { url }), isAgentDirectory);
+        },
     };
 }

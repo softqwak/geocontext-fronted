@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
-import type { GeoContextApi } from '../../api/api.ts';
-import type { Capabilities, VersionRef } from '../../api/contract.ts';
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue';
+import { ApiError, type GeoContextApi } from '../../api/api.ts';
+import type { AgentRequest, Capabilities, VersionRef } from '../../api/contract.ts';
 import type { IconName } from '../../shared/icons.ts';
 import Icon from '../../shared/Icon.vue';
 
@@ -18,7 +18,7 @@ const emit = defineEmits<{
     research: [id: string, runId: string | null];
 }>();
 
-type SectionId = 'overview' | 'node' | 'rag' | 'links' | 'copies';
+type SectionId = 'overview' | 'node' | 'agents' | 'rag' | 'links' | 'copies';
 
 type Section = {
     id: SectionId;
@@ -29,6 +29,7 @@ type Section = {
 
 const Overview = defineAsyncComponent(() => import('./Overview.vue'));
 const NodeSection = defineAsyncComponent(() => import('./sections/NodeSection.vue'));
+const AgentsSection = defineAsyncComponent(() => import('./sections/AgentsSection.vue'));
 const RagSection = defineAsyncComponent(() => import('./sections/RagSection.vue'));
 const LinksSection = defineAsyncComponent(() => import('./sections/LinksSection.vue'));
 const CopiesSection = defineAsyncComponent(() => import('./sections/CopiesSection.vue'));
@@ -55,15 +56,44 @@ function canLeave() {
 
 defineExpose({ canLeave });
 
+const pending = ref<AgentRequest[]>([]);
+
 const sections = computed<Section[]>(() => [
     { id: 'overview', label: 'Обзор', icon: 'layout-grid', component: Overview },
     ...(props.capabilities.viewNode ? [
         { id: 'node', label: 'Узел', icon: 'activity', component: NodeSection } as Section,
+        ...(!props.demo ? [{ id: 'agents', label: pending.value.length ? `Агенты (${pending.value.length})` : 'Агенты', icon: 'user', component: AgentsSection } as Section] : []),
         { id: 'rag', label: 'RAG', icon: 'library', component: RagSection } as Section,
         { id: 'links', label: 'Связи', icon: 'external-link', component: LinksSection } as Section,
         { id: 'copies', label: 'Копии', icon: 'copy', component: CopiesSection } as Section,
     ] : []),
 ]);
+
+async function loadPending() {
+    if (props.demo || !props.capabilities.viewNode) return;
+    try {
+        const directory = await props.api.agents();
+        pending.value = directory.requests;
+    } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) emit('expired');
+    }
+}
+
+function openAgents() {
+    chooseSection('agents');
+}
+
+function onAgentsChanged() {
+    void loadPending();
+}
+
+onMounted(() => {
+    void loadPending();
+});
+
+watch(() => props.active, value => {
+    if (value) void loadPending();
+});
 const activeSection = computed(() => sections.value.find(item => item.id === section.value) ?? sections.value[0]);
 const sectionProps = computed(() => activeSection.value.id === 'overview'
     ? { api: props.api, capabilities: props.capabilities, demo: props.demo, active: props.active }
@@ -108,6 +138,14 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
             <span v-if="demo" class="demo">Демо</span>
         </header>
 
+        <div v-if="pending.length" class="account-agent-notice" role="status">
+            <div>
+                <strong>Новый агент запрашивает подключение</strong>
+                <span class="account-agent-url">{{ pending[0].url }}</span>
+            </div>
+            <button type="button" class="tool-btn" @click="openAgents">Открыть «Агенты»</button>
+        </div>
+
         <nav ref="tabs" class="account-tabs" role="tablist" aria-label="Разделы личного кабинета">
             <button v-for="(item, index) in sections" :id="'account-tab-' + item.id" :key="item.id"
                 type="button" role="tab" :aria-selected="activeSection.id === item.id"
@@ -121,7 +159,7 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         <div :id="'account-panel-' + activeSection.id" class="account-panel" role="tabpanel"
             :aria-labelledby="'account-tab-' + activeSection.id" tabindex="0">
             <component :is="activeSection.component" :ref="setActiveInstance" v-bind="sectionProps"
-                @expired="emit('expired')" @material="emit('material', $event)"
+                @expired="emit('expired')" @material="emit('material', $event)" @changed="onAgentsChanged"
                 @research="(id: string, runId: string | null) => emit('research', id, runId)" />
         </div>
 
@@ -130,3 +168,20 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         </p>
     </div>
 </template>
+
+<style scoped>
+.account-agent-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid color-mix(in srgb, var(--warning-text) 35%, var(--line));
+    border-radius: var(--radius);
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+.account-agent-notice > div { display: grid; gap: 2px; min-width: 0; }
+.account-agent-url { overflow-wrap: anywhere; font-size: .9em; }
+</style>
