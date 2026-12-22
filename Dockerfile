@@ -12,7 +12,7 @@ USER node
 CMD ["npm", "run", "dev:demo", "--", "--host", "0.0.0.0", "--configLoader", "native"]
 
 FROM dependencies AS build
-COPY index.html vite.config.mjs tsconfig.json ./
+COPY index.html vite.config.mjs tsconfig.json Caddyfile ./
 COPY src ./src
 COPY demo ./demo
 COPY tests ./tests
