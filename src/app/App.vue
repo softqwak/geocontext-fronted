@@ -2,6 +2,7 @@
 import { defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NConfigProvider, darkTheme, ruRU } from 'naive-ui';
+import { agentUrlError, normalizeAgentUrl } from '../shared/agent-url.ts';
 import { ApiError } from '../api/api.ts';
 import type { GeoContextApi } from '../api/api.ts';
 import type { ResearchApi } from '../api/research-model.ts';
@@ -18,6 +19,8 @@ const loadingSession = ref(true);
 const agents = ref<LoginAgent[]>([]);
 const sessionError = ref('');
 const actionError = ref('');
+const agentUrl = ref('');
+const agentError = ref('');
 const busy = ref(false);
 const workspace = ref<InstanceType<typeof Workspace>>();
 let expiry: ReturnType<typeof setTimeout>;
@@ -69,6 +72,23 @@ function agentHost(url: string) {
         return new URL(url).host;
     } catch {
         return url;
+    }
+}
+
+async function signInWithUrl() {
+    agentError.value = '';
+    const url = normalizeAgentUrl(agentUrl.value);
+    if (!url) {
+        agentError.value = agentUrlError;
+        return;
+    }
+    busy.value = true;
+    try {
+        await props.api.signIn(url);
+    } catch (error) {
+        actionError.value = message(error);
+    } finally {
+        busy.value = false;
     }
 }
 
@@ -166,9 +186,9 @@ onMounted(async () => {
                 <p>Учебный сеанс открывает кабинет с синтетическими схемами.</p>
                 <n-button type="primary" :loading="busy" @click="signIn">Войти в демо</n-button>
             </template>
-            <template v-else-if="agents.length">
-                <p>Войдите через вашего агента Cybercore по ссылке.</p>
-                <div class="agent-list">
+            <template v-else>
+                <p>Войдите через реального агента Cybercore по его ссылке.</p>
+                <div v-if="agents.length" class="agent-list">
                     <a v-for="agent in agents" :key="agent.url" class="agent-link" :href="loginLink(agent)">
                         <span class="agent-text">
                             <span class="agent-name">{{ agent.name }}</span>
@@ -177,10 +197,14 @@ onMounted(async () => {
                         <span class="agent-action">Войти</span>
                     </a>
                 </div>
-            </template>
-            <template v-else>
-                <p>Войдите через вашего агента Cybercore.</p>
-                <n-button type="primary" :loading="busy" @click="signIn">Войти через Cybercore</n-button>
+                <form class="agent-form" novalidate @submit.prevent="signInWithUrl">
+                    <label for="agent-url">Адрес агента</label>
+                    <input id="agent-url" v-model="agentUrl" type="url" inputmode="url" autocomplete="url"
+                        placeholder="https://имя.hub.cybercore-hub.ru/" :aria-invalid="Boolean(agentError)">
+                    <p v-if="agentError" class="agent-error" role="alert">{{ agentError }}</p>
+                    <n-button type="primary" attr-type="submit" :loading="busy">Войти через агента</n-button>
+                </form>
+                <p class="agent-note">Сессия выдаётся только после проверки подписи утверждения агента.</p>
             </template>
         </section>
         </main>
@@ -213,4 +237,19 @@ onMounted(async () => {
     color: var(--primary-on);
     font-weight: 600;
 }
+.agent-form { display: grid; gap: 10px; margin-top: 18px; }
+.agent-form label { font-weight: 600; }
+.agent-form input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+.agent-form input:focus-visible { border-color: var(--primary); outline: none; }
+.agent-form input[aria-invalid="true"] { border-color: #c85d5d; }
+.agent-error { margin: 0; color: #b33a3a; }
+.agent-note { margin: 14px 0 0; color: var(--muted); font-size: .9em; }
 </style>

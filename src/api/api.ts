@@ -12,7 +12,7 @@ import type {
 export interface GeoContextApi {
     session(): Promise<Session | null>;
     loginAgents(): Promise<LoginAgent[]>;
-    signIn(): Promise<Session | void>;
+    signIn(agentUrl?: string): Promise<Session | void>;
     signOut(): Promise<void>;
     form(key?: VersionRef): Promise<FormDefinition>;
     researches(archived: boolean): Promise<Research[]>;
@@ -180,8 +180,10 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         async loginAgents() {
             return (await readJson(await send('/session/agents'), isLoginAgentList)).items;
         },
-        async signIn() {
-            globalThis.location.assign('/api/v1/session/login');
+        async signIn(agentUrl?: string) {
+            globalThis.location.assign(agentUrl
+                ? '/api/v1/session/login?agent=' + encodeURIComponent(agentUrl)
+                : '/api/v1/session/login');
         },
         async signOut() {
             const response = await send('/session', 'DELETE');

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ApiError, createHttpApi } from '../src/api/api.ts';
 import { createDemoApi } from '../src/mocks/demo-api.ts';
+import { normalizeAgentUrl } from '../src/shared/agent-url.ts';
 
 test('Demo uses only fixture URLs, never sends credentials, and clears its session', async () => {
     const storage = new Map();
@@ -45,6 +46,17 @@ test('Login loads configured real agents from the backend', async () => {
     assert.deepEqual(calls, ['/api/v1/session/agents']);
     const invalid = createHttpApi(async () => Response.json({ items: [{ name: 'Тест', url: 'http://insecure' }] }));
     await assert.rejects(() => invalid.loginAgents(), { status: 502, code: 'unsupported_response' });
+});
+
+test('Agent link accepts only an HTTPS origin and normalizes it', () => {
+    assert.equal(normalizeAgentUrl('https://valentinkuzichev.hub.cybercore-hub.ru/'),
+        'https://valentinkuzichev.hub.cybercore-hub.ru');
+    assert.equal(normalizeAgentUrl(' https://agent1.localhost '), 'https://agent1.localhost');
+    for (const value of ['', 'http://agent1.localhost', 'https://user@agent1.localhost',
+        'https://agent1.localhost/path', 'https://agent1.localhost/?x=1', 'https://agent1.localhost/#a',
+        'not-a-url']) {
+        assert.equal(normalizeAgentUrl(value), undefined, value);
+    }
 });
 
 test('Real API failure cannot trigger demo', async () => {

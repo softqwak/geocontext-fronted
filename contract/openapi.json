@@ -1858,7 +1858,7 @@
             "name": "agent",
             "in": "query",
             "required": false,
-            "description": "URL настроенного агента; без параметра возвращается страница выбора агента",
+            "description": "HTTPS-origin реального агента Cybercore; без параметра возвращается страница входа",
             "schema": {
               "type": "string",
               "format": "uri"
@@ -1867,7 +1867,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Страница выбора агента при входе без параметра agent",
+            "description": "Страница входа с настроенными агентами и полем адреса реального агента",
             "content": {
               "text/html": {
                 "schema": {
