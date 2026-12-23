@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ApiError, createHttpApi } from '../src/api/api.ts';
 import {
-    changedRagFields, formRequiresReindex, isRagDirty, mapServerRagFieldErrors, ragFormFromConfig,
-    ragUpdateFromForm, reindexChangedFields, requiresReindex, validateRagForm,
+    changedRagFields, confirmRagReload, formRequiresReindex, isRagDirty, mapServerRagFieldErrors,
+    mergeRagAfterSave, ragFormFromConfig, ragUpdateFromForm, reindexChangedFields, requiresReindex,
+    validateRagForm,
 } from '../src/features/account/rag.ts';
 import {
     canLaunchOperation, isActiveOperation, operationBlockedLabel, operationStateLabels, operationStateTone,
@@ -185,6 +187,62 @@ test('Operation helpers describe availability, state and launch rights', () => {
     assert.equal(operationStateTone('succeeded'), 'success');
     assert.equal(operationStateTone('failed'), 'error');
     assert.ok(operationStateLabels.queued);
+});
+
+test('RAG save response keeps edits made while the request was pending', () => {
+    const savedConfig = { ...config, version: config.version + 1, topK: 5 };
+    const result = {
+        config: savedConfig,
+        effectiveForNewRuns: ['topK'],
+        reindexRequired: false,
+        reindexReason: null,
+    };
+    const submitted = ragFormFromConfig({ ...config, version: config.version + 1, topK: 5 });
+    const clean = mergeRagAfterSave(submitted, 1, 1, result);
+    assert.equal(clean.keepLocal, false);
+    assert.equal(clean.dirty, false);
+    assert.equal(clean.config.version, savedConfig.version);
+    assert.equal(clean.form.topK, 5);
+
+    const edited = { ...submitted, topK: 9 };
+    const merged = mergeRagAfterSave(edited, 3, 1, result);
+    assert.equal(merged.keepLocal, true);
+    assert.equal(merged.form.topK, 9);
+    assert.equal(merged.dirty, true);
+    assert.deepEqual(changedRagFields(merged.config, merged.form), ['topK']);
+    const next = ragUpdateFromForm(merged.form, merged.config.version);
+    assert.equal(next.version, savedConfig.version);
+    assert.equal(next.topK, 9);
+});
+
+test('RAG refresh asks before discarding a dirty draft and skips dialog when clean', () => {
+    let prompts = 0;
+    let message = '';
+    assert.equal(confirmRagReload(false, text => {
+        prompts++;
+        message = text;
+        return false;
+    }), true);
+    assert.equal(prompts, 0);
+    assert.equal(message, '');
+
+    assert.equal(confirmRagReload(true, text => {
+        prompts++;
+        message = text;
+        return false;
+    }), false);
+    assert.equal(prompts, 1);
+    assert.match(message, /несохранённые изменения/i);
+
+    assert.equal(confirmRagReload(true, () => true), true);
+});
+
+test('RAG settings component uses save merge and guarded refresh helpers', async () => {
+    const source = await readFile(new URL('../src/features/account/RagSettings.vue', import.meta.url), 'utf8');
+    assert.match(source, /mergeRagAfterSave\(/);
+    assert.match(source, /confirmRagReload\(/);
+    assert.match(source, /const submittedRevision = formRevision/);
+    assert.doesNotMatch(source, /form\.value = ragFormFromConfig\(result\.config\)/);
 });
 
 test('HTTP API keeps validation field errors from Problem responses', async () => {

@@ -31,6 +31,7 @@
 .research-title-input:hover:not(:read-only) { border-color: var(--line); }
 .research-title-input:focus { border-color: var(--primary); background: var(--panel); outline: none; }
 .research-title-input:read-only { cursor: default; }
+.research-header__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .research-header__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .save-alert { margin: 4px 0; }
 .research-tabs {

@@ -1,5 +1,5 @@
 import { ragFields } from '../../api/contract.ts';
-import type { RagConfig, RagUpdate } from '../../api/contract.ts';
+import type { RagConfig, RagUpdate, RagUpdateResult } from '../../api/contract.ts';
 
 export type RagField = (typeof ragFields)[number];
 
@@ -98,6 +98,32 @@ export function changedRagFields(config: RagConfig, form: RagFormState): RagFiel
 
 export function isRagDirty(config: RagConfig, form: RagFormState): boolean {
     return changedRagFields(config, form).length > 0;
+}
+
+export type RagSaveMerge = {
+    config: RagConfig;
+    form: RagFormState;
+    dirty: boolean;
+    keepLocal: boolean;
+};
+
+// Ответ сохранения не должен затирать правки, сделанные во время запроса.
+export function mergeRagAfterSave(
+    currentForm: RagFormState,
+    currentRevision: number,
+    submittedRevision: number,
+    result: RagUpdateResult,
+): RagSaveMerge {
+    const config = result.config;
+    if (currentRevision !== submittedRevision) {
+        return { config, form: currentForm, dirty: isRagDirty(config, currentForm), keepLocal: true };
+    }
+    return { config, form: ragFormFromConfig(config), dirty: false, keepLocal: false };
+}
+
+export function confirmRagReload(dirty: boolean, confirm: (message: string) => boolean): boolean {
+    if (!dirty) return true;
+    return confirm('Есть несохранённые изменения настроек RAG. Обновить и потерять их?');
 }
 
 export function requiresReindex(fields: readonly string[]): boolean {

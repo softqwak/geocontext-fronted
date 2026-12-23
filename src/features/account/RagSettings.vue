@@ -7,9 +7,9 @@ import {
     type RagConfig, type RagUpdateResult,
 } from '../../api/contract.ts';
 import {
-    changedRagFields, formRequiresReindex, mapServerRagFieldErrors, ragFieldLabel,
-    ragFormFromConfig, ragOnLimitLabels, ragSearchModeLabels, ragUpdateFromForm, reindexChangedFields,
-    validateRagForm, type RagField, type RagFormErrors, type RagFormState,
+    changedRagFields, confirmRagReload, formRequiresReindex, mapServerRagFieldErrors, mergeRagAfterSave,
+    ragFieldLabel, ragFormFromConfig, ragOnLimitLabels, ragSearchModeLabels, ragUpdateFromForm,
+    reindexChangedFields, validateRagForm, type RagField, type RagFormErrors, type RagFormState,
 } from './rag.ts';
 import { keyStatusLabel, modelReadyLabel, modelSourceLabel, nodeModelsBadgeState, nodeModelsStatusLabel } from './node.ts';
 
@@ -52,6 +52,7 @@ const hits = ref<Hit[] | null>(null);
 const searched = ref<{ query: string; mode: RagConfig['searchMode'] } | null>(null);
 
 let searchSeq = 0;
+let formRevision = 0;
 let disposed = false;
 
 const canEdit = computed(() => props.capabilities.manageRag);
@@ -117,6 +118,7 @@ function clearFeedback() {
 function update<K extends keyof RagFormState>(field: K, value: RagFormState[K]) {
     if (!form.value) return;
     form.value = { ...form.value, [field]: value };
+    formRevision++;
     clearFeedback();
 }
 
@@ -126,6 +128,7 @@ function setNumber(field: 'topK' | 'threshold' | 'chunkSize' | 'chunkOverlap' | 
     const parsed = raw.trim() === '' ? null : Number(raw);
     const value = typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
     form.value = { ...form.value, [field]: value };
+    formRevision++;
     clearFeedback();
 }
 
@@ -159,6 +162,7 @@ async function load() {
         if (disposed) return;
         config.value = next;
         form.value = ragFormFromConfig(next);
+        formRevision++;
         attempted.value = false;
         serverErrors.value = {};
         saveError.value = '';
@@ -199,6 +203,8 @@ async function loadNode(showError = true) {
 }
 
 function reloadLatest() {
+    if (saving.value) return;
+    if (!confirmRagReload(dirty.value, message => typeof window === 'undefined' ? false : window.confirm(message))) return;
     success.value = null;
     void load();
     void loadNode();
@@ -217,16 +223,20 @@ function save() {
         return;
     }
     const body = ragUpdateFromForm(form.value, config.value.version);
+    const submittedRevision = formRevision;
     saving.value = true;
     void (async () => {
         try {
             const result = await props.api.updateRag(body);
             if (disposed) return;
-            config.value = result.config;
-            form.value = ragFormFromConfig(result.config);
+            const merged = mergeRagAfterSave(form.value!, formRevision, submittedRevision, result);
+            config.value = merged.config;
+            form.value = merged.form;
             success.value = result;
-            attempted.value = false;
-            serverErrors.value = {};
+            if (!merged.keepLocal) {
+                attempted.value = false;
+                serverErrors.value = {};
+            }
             conflict.value = false;
             saveError.value = '';
             void loadNode(false);

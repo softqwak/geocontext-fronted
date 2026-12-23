@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, isRouteUnavailable } from '../../api/api.ts';
 import {
     agentOf, canDerive, canSupplement, cloneMaterial, clonePolicy, cloneQuestion, cloneStatementContext,
-    cloneStudy, fullPermissions, issuesFromFieldErrors, launchBlockReason, policyExplanation, questionEditable,
+    fullPermissions, issuesFromFieldErrors, launchBlockReason, policyExplanation, questionEditable,
     readinessIssues, readySummary, runStateLabels, statementContextOf, studyEditable, unfinishedRun,
     type AgentRef, type DivergenceView, type ExtraField, type MaterialVersion, type Policy,
     type ReadinessIssue, type ResearchApi, type ResearchQuestion, type ResearchReport, type ResearchRun,
     type ResearchStudy, type StartRunOptions, type Statement, type StatementContext,
-    type StudyInput, type StudySnapshot,
+    type StudySnapshot,
 } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
-import { settings } from '../../shared/settings.ts';
+import { createResearchDraft } from './editor-draft.ts';
 import Icon from '../../shared/Icon.vue';
 import QuestionCard from './QuestionCard.vue';
 import MaterialPalette from './MaterialPalette.vue';
@@ -43,14 +43,6 @@ const emit = defineEmits<{
 
 const loading = ref(true);
 const loadError = ref('');
-const saving = ref(false);
-const saveError = ref('');
-const conflict = ref(false);
-const dirty = ref(false);
-const statusOverride = ref('');
-const etag = ref('');
-const study = ref<ResearchStudy>();
-const baseSnapshot = shallowRef<ResearchStudy>();
 const agent = ref<AgentRef>();
 const selectedQuestionId = ref<string>();
 const collapsed = ref<Record<string, boolean>>({});
@@ -66,10 +58,24 @@ const starting = ref(false);
 const history = ref<ResearchRun[]>([]);
 const reports = ref<ResearchReport[]>([]);
 const divergence = ref<DivergenceView | null>(null);
-const serverIssues = ref<ReadinessIssue[]>([]);
 const runsLoading = ref(false);
 const runsError = ref('');
 const activeRun = ref<ResearchRun>();
+
+const draft = createResearchDraft(props.api, {
+    onExpired: () => emit('expired'),
+    onSaved: (id, clean) => {
+        emit('saved', id);
+        if (clean && props.id) {
+            void props.api.divergence(String(props.id)).then(value => { divergence.value = value; }).catch(() => {});
+        }
+    },
+    onRefresh: () => emit('refresh'),
+});
+const {
+    study, etag, dirty, saving, saveError, conflict, serverIssues,
+    markChanged, save: saveDocument, discard: discardDocument, applySnapshot: applyDraftSnapshot,
+} = draft;
 
 const deleteTarget = ref<{ id: string; text: string; signed: boolean; materialCount: number }>();
 
@@ -90,10 +96,7 @@ const hoverHighlight = ref<{ materials: MaterialVersion[]; questionId?: string }
 const pinnedMaterialKeys = ref<string[]>([]);
 
 let loadNumber = 0;
-let revision = 0;
-let timer: ReturnType<typeof setTimeout>;
 let noticeTimer: ReturnType<typeof setTimeout>;
-let savingPromise: Promise<boolean> | undefined;
 let disposed = false;
 let pollTimer: ReturnType<typeof setTimeout>;
 let pollToken = 0;
@@ -102,7 +105,7 @@ const status = computed(() => {
     if (loading.value) return 'Загрузка...';
     if (saving.value) return 'Сохранение...';
     if (saveError.value) return conflict.value ? 'Конфликт версий' : 'Ошибка сохранения';
-    if (dirty.value) return 'Есть изменения';
+    if (dirty.value) return 'Есть несохранённые изменения';
     if (!study.value) return '';
     if (study.value.status === 'draft') return 'Черновик';
     return 'Сохранено, версия ' + study.value.version;
@@ -244,68 +247,10 @@ function messageFor(error: unknown, fallback: string) {
     return fallback;
 }
 
-function meaningful() {
-    const current = study.value;
-    if (!current) return false;
-    return !!current.title.trim() || current.questions.some(question =>
-        !!question.text.trim() || question.materials.length > 0 || question.authors.length > 0
-        || question.origin !== undefined);
-}
-function buildInput(): StudyInput {
-    const copy = cloneStudy(study.value!);
-    return {
-        id: copy.id,
-        version: copy.version,
-        title: copy.title,
-        questions: copy.questions,
-        policy: copy.policy,
-        extraFields: copy.extraFields,
-        favorite: copy.favorite,
-        archived: copy.archived,
-    };
-}
 function applySnapshot(snapshot: StudySnapshot) {
-    etag.value = snapshot.etag;
-    baseSnapshot.value = snapshot.data;
-    study.value = cloneStudy(snapshot.data);
-    dirty.value = false;
-    saveError.value = '';
-    conflict.value = false;
-    revision++;
+    applyDraftSnapshot(snapshot);
     if (study.value?.questions.length && !study.value.questions.some(question => question.id === selectedQuestionId.value)) {
         selectedQuestionId.value = study.value.questions[0].id;
-    }
-}
-function applyServerMeta(server: ResearchStudy, payload: StudyInput) {
-    const local = study.value;
-    if (!local) return;
-    local.version = server.version;
-    local.status = server.status;
-    local.authors = server.authors;
-    local.signatures = server.signatures;
-    local.editorDid = server.editorDid;
-    local.policy = server.policy;
-    local.rights = server.rights;
-    local.updatedAt = server.updatedAt;
-    local.latestSuccessfulRunId = server.latestSuccessfulRunId;
-    local.owner = server.owner;
-    local.owned = server.owned;
-    local.etag = server.etag;
-    const byId = new Map(server.questions.map(question => [question.id, question]));
-    for (const question of local.questions) {
-        const saved = byId.get(question.id);
-        if (!saved) continue;
-        question.version = saved.version;
-        question.status = saved.status;
-        question.authors = saved.authors;
-        question.signatures = saved.signatures;
-        question.editorDid = saved.editorDid;
-        question.etag = saved.etag;
-        const payloadQuestion = payload.questions.find(item => item.id === question.id);
-        if (question.status !== 'draft' && (!payloadQuestion || JSON.stringify(question.policy.permissions) === JSON.stringify(payloadQuestion.policy.permissions))) {
-            question.policy = saved.policy;
-            question.rights = saved.rights;
-        }
     }
 }
 
@@ -315,9 +260,7 @@ async function load(showRefresh = true) {
     pollToken++;
     loading.value = true;
     loadError.value = '';
-    saveError.value = '';
-    conflict.value = false;
-    dirty.value = false;
+    draft.beginLoad();
     activeRun.value = undefined;
     hoverHighlight.value = null;
     pinnedMaterialKeys.value = [];
@@ -325,13 +268,10 @@ async function load(showRefresh = true) {
         if (!props.id) throw new ApiError(404, 'not_found');
         const [saved, me] = await Promise.all([props.api.get(String(props.id)), props.api.currentAgent()]);
         if (seq !== loadNumber || disposed) return;
-        etag.value = saved.etag;
-        baseSnapshot.value = saved.data;
-        study.value = cloneStudy(saved.data);
+        applyDraftSnapshot(saved);
         agent.value = me;
         collapsed.value = {};
-        selectedQuestionId.value = study.value.questions[0]?.id;
-        revision = 0;
+        selectedQuestionId.value = study.value?.questions[0]?.id;
         await loadRuns(seq);
         if (seq !== loadNumber || disposed) return;
         if (showRefresh) emit('refresh');
@@ -376,88 +316,63 @@ async function loadRuns(seq?: number) {
     }
 }
 
-async function drain() {
-    if (!study.value || disposed) return;
-    if (study.value.status === 'draft' && !meaningful()) {
-        dirty.value = false;
-        return;
-    }
-    saving.value = true;
-    saveError.value = '';
-    conflict.value = false;
-    try {
-        while (dirty.value && !disposed) {
-            const currentRevision = revision;
-            const payload = buildInput();
-            const saved = await props.api.save(payload.id, payload, etag.value);
-            if (disposed) return;
-            etag.value = saved.etag;
-            baseSnapshot.value = saved.data;
-            if (revision === currentRevision) {
-                study.value = cloneStudy(saved.data);
-                if (study.value.questions.length && !study.value.questions.some(question => question.id === selectedQuestionId.value)) {
-                    selectedQuestionId.value = study.value.questions[0]?.id;
-                }
-            } else {
-                applyServerMeta(saved.data, payload);
-            }
-            dirty.value = revision !== currentRevision;
-            serverIssues.value = [];
-            emit('saved', payload.id);
-            emit('refresh');
-            if (!dirty.value) {
-                void props.api.divergence(String(props.id)).then(value => { divergence.value = value; }).catch(() => {});
-                break;
-            }
-        }
-    } catch (error) {
-        if (disposed) return;
-        if (error instanceof ApiError && error.status === 401) {
-            emit('expired');
-            return;
-        }
-        conflict.value = error instanceof ApiError && error.status === 412;
-        saveError.value = conflict.value
-            ? 'Исследование изменилось в другой вкладке. Введённые данные остались на странице.'
-            : messageFor(error, 'Не удалось сохранить исследование. Введённые данные остались на странице.');
-    } finally {
-        saving.value = false;
-    }
+function saveNow(): Promise<boolean> {
+    return saveDocument();
 }
-function flush(): Promise<boolean> {
-    clearTimeout(timer);
-    if (savingPromise) return savingPromise;
-    savingPromise = drain().then(() => !dirty.value && !saveError.value).finally(() => {
-        savingPromise = undefined;
-    });
-    return savingPromise;
+const flush = saveNow;
+
+function discardChanges() {
+    if (!discardDocument()) return;
+    if (study.value?.questions.length && !study.value.questions.some(question => question.id === selectedQuestionId.value)) {
+        selectedQuestionId.value = study.value.questions[0].id;
+    }
+    showNotice('Несохранённые изменения отменены.');
 }
+
 function changed() {
-    revision++;
-    dirty.value = true;
-    serverIssues.value = [];
-    clearTimeout(timer);
-    if (!saveError.value && !disposed) {
-        timer = setTimeout(() => { void flush(); }, settings.autosaveDelay);
-    }
+    markChanged();
 }
 
 async function retrySave() {
-    if (conflict.value) {
-        try {
-            const latest = await props.api.get(String(props.id));
-            etag.value = latest.etag;
-            baseSnapshot.value = latest.data;
-            conflict.value = false;
-            saveError.value = '';
-            dirty.value = true;
-            await flush();
-        } catch (error) {
-            saveError.value = messageFor(error, 'Не удалось получить актуальную версию.');
-        }
-        return;
+    await saveNow();
+}
+
+const leaveOpen = ref(false);
+let leaveResolve: ((value: boolean) => void) | undefined;
+
+function resolveLeave(value: boolean) {
+    leaveOpen.value = false;
+    const resolve = leaveResolve;
+    leaveResolve = undefined;
+    resolve?.(value);
+}
+
+function askLeave(): Promise<boolean> {
+    if (leaveResolve) {
+        return new Promise(resolve => {
+            const previous = leaveResolve!;
+            leaveResolve = value => {
+                previous(value);
+                resolve(value);
+            };
+        });
     }
-    await flush();
+    leaveOpen.value = true;
+    return new Promise(resolve => { leaveResolve = resolve; });
+}
+
+function leaveCancel() {
+    resolveLeave(false);
+}
+
+function leaveDiscard() {
+    discardChanges();
+    resolveLeave(true);
+}
+
+async function leaveSave() {
+    const ok = await saveNow();
+    resolveLeave(ok);
 }
 
 function onTitleInput(event: Event) {
@@ -688,10 +603,16 @@ async function signCoauthor(question: ResearchQuestion) {
         showNotice(policyExplanation(question, 'edit'), true);
         return;
     }
+    if (dirty.value) {
+        showNotice('Сохраните исследование перед подписанием соавторства.', true);
+        return;
+    }
+    if (saveError.value) {
+        showNotice('Сначала устраните ошибку сохранения.', true);
+        return;
+    }
     actionBusy.value = true;
     try {
-        if (dirty.value) await flush();
-        if (dirty.value || saveError.value) return;
         const snapshot = await props.api.addCoauthor(study.value.id, question.id, etag.value);
         applySnapshot(snapshot);
         showNotice('Текущий агент подписан как соавтор вопроса.');
@@ -1028,10 +949,17 @@ async function headerAction(action: string) {
         showNotice(item.reason || 'Действие недоступно.', true);
         return;
     }
+    if (dirty.value) {
+        showNotice('Сохраните исследование перед действием.', true);
+        return;
+    }
+    if (saveError.value) {
+        showNotice('Сначала устраните ошибку сохранения.', true);
+        return;
+    }
     actionBusy.value = true;
     try {
-        if (dirty.value) await flush();
-        if (dirty.value || saveError.value || !study.value) return;
+        if (!study.value) return;
         if (action === 'template') {
             const template = await props.api.saveAsTemplate(study.value.id, study.value.version);
             showNotice('Шаблон «' + template.title + '» сохранён.');
@@ -1094,14 +1022,17 @@ async function trackRun(run: ResearchRun) {
 }
 async function startRun(options: StartRunOptions = {}) {
     if (!study.value || starting.value) return;
+    if (dirty.value) {
+        showNotice('Сохраните исследование перед запуском.', true);
+        return;
+    }
+    if (saveError.value) {
+        showNotice('Сначала устраните ошибку сохранения.', true);
+        return;
+    }
     starting.value = true;
     serverIssues.value = [];
     try {
-        if (dirty.value) await flush();
-        if (dirty.value || saveError.value) {
-            if (!saveError.value) showNotice('Дождитесь сохранения перед запуском.', true);
-            return;
-        }
         const run = await props.api.startRun(study.value.id, study.value.version, options);
         emit('event', runStateLabels[run.state], false);
         await trackRun(run);
@@ -1176,8 +1107,9 @@ function unload(event: BeforeUnloadEvent) {
     if (dirty.value) event.preventDefault();
 }
 async function canLeave() {
-    if (dirty.value && !saveError.value) await flush();
-    return !dirty.value || confirm('Покинуть страницу и потерять несохранённые изменения?');
+    if (saving.value) return false;
+    if (!dirty.value) return true;
+    return askLeave();
 }
 
 watch(() => props.id, (value, previous) => {
@@ -1195,7 +1127,8 @@ onMounted(() => {
 });
 onUnmounted(() => {
     disposed = true;
-    clearTimeout(timer);
+    draft.dispose();
+    if (leaveResolve) resolveLeave(false);
     clearTimeout(noticeTimer);
     clearTimeout(pollTimer);
     pollToken++;
@@ -1225,6 +1158,16 @@ onUnmounted(() => {
                             placeholder="Новое исследование" aria-label="Название исследования"
                             :readonly="!titleEditable"
                             @input="onTitleInput" @click="!titleEditable && onTitleBlocked()" />
+                        <div class="research-header__actions">
+                            <button type="button" class="small-btn small-btn--primary"
+                                :disabled="!dirty || saving" @click="saveNow">
+                                {{ saving ? 'Сохранение...' : 'Сохранить' }}
+                            </button>
+                            <button type="button" class="small-btn"
+                                :disabled="!dirty || saving" @click="discardChanges">
+                                Отменить изменения
+                            </button>
+                        </div>
                         <div class="research-header__chips">
                             <template v-if="study.status === 'draft' || !study.authors.length">
                                 <span class="draft-author">Будет подписан: {{ agent?.name ?? study.owner.name }}</span>
@@ -1445,6 +1388,24 @@ onUnmounted(() => {
                 </template>
             </template>
         </div>
+
+        <n-modal :show="leaveOpen" preset="card" title="Несохранённые изменения" style="width:min(500px,95vw)"
+            @update:show="value => { if (!value) leaveCancel(); }">
+            <div v-if="leaveOpen" class="stack">
+                <p>В исследовании есть несохранённые изменения. Сохранить их перед уходом?</p>
+                <div class="actions">
+                    <button type="button" class="small-btn small-btn--primary" :disabled="saving" @click="leaveSave">
+                        Сохранить
+                    </button>
+                    <button type="button" class="small-btn small-btn--danger" :disabled="saving" @click="leaveDiscard">
+                        Отбросить
+                    </button>
+                    <button type="button" class="small-btn" :disabled="saving" @click="leaveCancel">
+                        Продолжить редактирование
+                    </button>
+                </div>
+            </div>
+        </n-modal>
 
         <n-modal :show="!!deleteTarget" preset="card" title="Удалить вопрос?" style="width:min(480px,95vw)"
             @update:show="value => { if (!value) deleteTarget = undefined; }">

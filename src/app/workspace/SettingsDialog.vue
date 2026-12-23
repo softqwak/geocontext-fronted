@@ -183,16 +183,6 @@ function reset() {
                         <input v-model="settings.sortDescending" type="checkbox" />
                     </label>
                     <label class="setting-row">
-                        <span class="setting-label">Задержка автосохранения</span>
-                        <span class="setting-control">
-                            <select v-model.number="settings.autosaveDelay" aria-label="Задержка автосохранения">
-                                <option :value="200">200 мс</option>
-                                <option :value="400">400 мс</option>
-                                <option :value="800">800 мс</option>
-                            </select>
-                        </span>
-                    </label>
-                    <label class="setting-row">
                         <span class="setting-label">Раздел диагностики</span>
                         <span class="setting-control">
                             <select v-model="settings.diagnosticsTab" aria-label="Раздел диагностики">

@@ -39,6 +39,32 @@ test('Empty workspace, lost POST response, edits during retry and reload', async
     await assert.rejects(api.create({ ...body, title: 'other' }, 'same').then(() => api.create(body, 'same')), { status: 409 });
 });
 
+test('Repeated draft write without changes or after lost PUT adds no duplicate version', async () => {
+    const { api, body } = await fixture();
+    let loseUpdate = true;
+    const write = draftWriter({
+        ...api,
+        async update(...args) {
+            const result = await api.update(...args);
+            if (loseUpdate) {
+                loseUpdate = false;
+                throw new Error('response lost');
+            }
+            return result;
+        },
+    });
+    const created = await write(body);
+    assert.equal(created.data.key.version, 1);
+    const unchanged = await write(body);
+    assert.equal(unchanged.data.key.version, 1);
+    const edited = { ...body, title: 'Новое название' };
+    await assert.rejects(write(edited), /response lost/);
+    const recovered = await write(edited);
+    assert.equal(recovered.data.key.version, 2);
+    assert.equal(recovered.data.title, 'Новое название');
+    assert.equal((await api.get(created.data.key.id)).data.key.version, 2);
+});
+
 test('Two references stay independent, updates require a fresh ETag, report source remains available', async () => {
     const { api, body } = await fixture();
     const old = await api.get('park');
