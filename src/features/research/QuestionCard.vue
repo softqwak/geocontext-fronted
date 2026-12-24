@@ -180,9 +180,8 @@ function policyOriginText() {
                     {{ policyOriginText() }}{{ question.policy.origin.from.id }}:{{ question.policy.origin.from.version }}
                 </small>
             </div>
-            <small v-if="question.etag" class="question-origin">ETag: <code class="identifier">{{ question.etag }}</code></small>
             <small v-if="question.derivedFrom" class="question-origin">
-                Производный от вопроса {{ question.derivedFrom.id }}:{{ question.derivedFrom.version }}
+                Производный от вопроса {{ question.derivedFrom.id }}, редакция {{ question.derivedFrom.version }}
             </small>
             <small v-if="question.origin" class="question-environment">
                 Из окружения: {{ agentOf(question.origin.agent).name }},

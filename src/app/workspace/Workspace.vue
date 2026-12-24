@@ -13,6 +13,7 @@ import Editor from '../../features/research/Editor.vue';
 import ResearchStart from '../../features/research/ResearchStart.vue';
 import ResearchStatement from '../../features/research/ResearchStatement.vue';
 import ResearchMapPage from '../../features/research/ResearchMapPage.vue';
+import MaterialPage from '../../features/research/MaterialPage.vue';
 import Library from '../../features/library/Library.vue';
 import Grip from '../../shared/Grip.vue';
 import Icon from '../../shared/Icon.vue';
@@ -22,7 +23,7 @@ import Inspector from './Inspector.vue';
 import Panel from './Panel.vue';
 import Reader from './Reader.vue';
 import CommandBar from './CommandBar.vue';
-import SettingsDialog from './SettingsDialog.vue';
+import SettingsPage from './SettingsPage.vue';
 import { useLayout } from './layout.ts';
 const Account = defineAsyncComponent(() => import('../../features/account/Account.vue'));
 import {
@@ -62,8 +63,8 @@ const materials = shallowRef<Material[]>([]);
 const selected = ref('');
 const selectedDoc = shallowRef<VersionRef>();
 const features = shallowReactive(new Map<number, Record<string, unknown> | undefined>());
+const materialTitles = shallowReactive(new Map<string, string>());
 const help = ref(false);
-const settingsOpen = ref(false);
 const renameTarget = ref<ResearchStudy>();
 const renameText = ref('');
 const deleteTarget = ref<ResearchStudy>();
@@ -299,15 +300,41 @@ const runs = computed<ResearchRun[]>(() => {
 });
 const names: Record<string, string> = {
     home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование',
-    account: 'Личный кабинет',
+    account: 'Личный кабинет', settings: 'Настройки',
 };
 function title(t: Tab) {
+    if (t.kind === 'material') {
+        const name = materialTitles.get(t.id + ':' + t.version)
+            ?? materials.value.find(m => m.key.id === t.id)?.name ?? t.id;
+        return name + ', ред. ' + t.version;
+    }
     if (t.kind === 'document') return (materials.value.find(m => m.key.id === t.id)?.name ?? t.id) + ', ред. ' + t.version;
     if (t.kind === 'statement') return 'Утверждение ' + t.id.slice(0, 8) + (t.version ? ', версия ' + t.version : '');
-    const prefix = t.kind === 'result' ? 'Утверждение: ' : t.kind === 'map' ? 'Карта: ' : '';
+    const prefix = t.kind === 'result' ? 'Результат: ' : t.kind === 'map' ? 'Карта: ' : '';
     const target = study(t.id);
     const label = target ? (target.title || 'Новое исследование') : (t.id || 'Не найдено');
     return names[t.kind] ?? (prefix + label);
+}
+function mobileTitle(t: Tab) {
+    if (t.kind === 'result') return 'Результат';
+    if (t.kind === 'statement') return 'Утверждение';
+    if (t.kind === 'map') return 'Карта';
+    if (t.kind === 'material' || t.kind === 'document') return 'Материал';
+    if (t.kind === 'form') return 'Новое исследование';
+    if (t.kind === 'editor') return study(t.id)?.title || 'Исследование';
+    return names[t.kind] ?? title(t);
+}
+function goBack() {
+    const currentUidValue = current.value?.uid;
+    for (const uid of state.value.recent) {
+        if (uid === currentUidValue) continue;
+        const located = tabById(state.value, uid);
+        if (located?.tab.path && located.tab.path !== route.path) {
+            void router.push(located.tab.path);
+            return;
+        }
+    }
+    void router.push('/');
 }
 function record(text: string, error = false, uid = current.value?.uid ?? 0) {
     log.value.unshift({ date: new Date().toLocaleTimeString('ru'), text, failed: error, uid });
@@ -538,6 +565,7 @@ const commands = computed<Command[]>(() => {
     }).map(a => ({
         group: a.group,
         label: a.label,
+        icon: a.icon,
         disabled: a.disabled,
         reason: a.reason,
         danger: a.danger,
@@ -549,13 +577,13 @@ const commands = computed<Command[]>(() => {
         { group: 'Файл', label: 'Личный кабинет', icon: 'user', execute: () => router.push('/account') },
         { group: 'Файл', label: 'Сохранить', icon: 'save', shortcut: 'Ctrl+S', disabled: !e?.dirty,
             reason: !e?.dirty ? 'Нет несохранённых изменений' : undefined, execute: () => { void e?.flush(); } },
-        { group: 'Файл', label: 'Выйти', disabled: props.busy, reason: props.busy ? 'Дождитесь завершения действия' : undefined, execute: () => emit('logout') },
+        { group: 'Файл', label: 'Выйти', icon: 'log-out', disabled: props.busy, reason: props.busy ? 'Дождитесь завершения действия' : undefined, execute: () => emit('logout') },
         ...research,
-        { group: 'Вид', label: 'Проводник', shortcut: 'Ctrl+B', execute: () => toggle('left') },
-        { group: 'Вид', label: 'Свойства', shortcut: 'Alt+Enter', execute: () => toggle('right') },
-        { group: 'Вид', label: 'Диагностика', shortcut: 'Ctrl+J', execute: () => toggle('bottom') },
-        { group: 'Вид', label: 'Настройки', shortcut: 'Ctrl+Comma', execute: () => settingsOpen.value = true },
-        ...['Компактно', 'Комфортно', 'Увеличено'].map((label, i) => ({ group: 'Вид', label, submenu: 'Плотность', execute: () => layout.value.density = i as 0 | 1 | 2 })),
+        { group: 'Вид', label: 'Проводник', icon: 'folder-tree', shortcut: 'Ctrl+B', execute: () => toggle('left') },
+        { group: 'Вид', label: 'Свойства', icon: 'info', shortcut: 'Alt+Enter', execute: () => toggle('right') },
+        { group: 'Вид', label: 'Диагностика', icon: 'activity', shortcut: 'Ctrl+J', execute: () => toggle('bottom') },
+        { group: 'Вид', label: 'Настройки', icon: 'settings', shortcut: 'Ctrl+Comma', execute: () => router.push('/settings') },
+        ...['Компактно', 'Комфортно', 'Увеличено'].map((label, i) => ({ group: 'Вид', label, icon: 'sliders-horizontal' as const, submenu: 'Плотность', execute: () => layout.value.density = i as 0 | 1 | 2 })),
         { group: 'Исследование', label: 'Запустить исследование', icon: 'play', tool: 'Запуск', shortcut: 'Ctrl+Enter',
             disabled: !e || !e.canRun,
             reason: !e ? 'Откройте исследование' : !e.canRun ? 'Запуск сейчас недоступен' : undefined,
@@ -563,24 +591,24 @@ const commands = computed<Command[]>(() => {
         { group: 'Данные', label: 'Библиотека', icon: 'library', tool: 'Библиотека', shortcut: 'Ctrl+Alt+L', execute: () => router.push('/library') },
         { group: 'Инструменты', label: 'Обновить список', icon: 'refresh-cw', execute: () => { void changedCatalog(); void library.value?.refresh(); } },
         { group: 'Инструменты', label: 'Поиск команды', icon: 'search', tool: 'Команды', shortcut: 'Ctrl+K', execute: () => bar.value?.open() },
-        { group: 'Окно', label: 'Следующая вкладка', shortcut: 'Alt+BracketRight', execute: () => cycle(1) },
-        { group: 'Окно', label: 'Предыдущая вкладка', shortcut: 'Alt+BracketLeft', execute: () => cycle(-1) },
-        { group: 'Окно', label: 'Закрепить / открепить', disabled: !t || !t.uid,
+        { group: 'Окно', label: 'Следующая вкладка', icon: 'chevron-right', shortcut: 'Alt+BracketRight', execute: () => cycle(1) },
+        { group: 'Окно', label: 'Предыдущая вкладка', icon: 'chevron-left', shortcut: 'Alt+BracketLeft', execute: () => cycle(-1) },
+        { group: 'Окно', label: 'Закрепить / открепить', icon: 'pin', disabled: !t || !t.uid,
             reason: !t ? 'Нет активной вкладки' : !t.uid ? 'Обзор закреплён' : undefined, execute: () => t && pin(t.uid) },
-        { group: 'Окно', label: 'Закрыть вкладку', shortcut: 'Alt+W', disabled: !t || t.pinned,
+        { group: 'Окно', label: 'Закрыть вкладку', icon: 'x', shortcut: 'Alt+W', disabled: !t || t.pinned,
             reason: !t ? 'Нет активной вкладки' : t.pinned ? 'Вкладка закреплена' : undefined,
             execute: () => t && void closeTab(t.uid) },
-        { group: 'Окно', label: 'Переместить в другое окно', shortcut: 'Alt+M', disabled: !t || panes.value.length < 2,
+        { group: 'Окно', label: 'Переместить в другое окно', icon: 'columns-2', shortcut: 'Alt+M', disabled: !t || panes.value.length < 2,
             reason: !t ? 'Нет активной вкладки' : panes.value.length < 2 ? 'Откройте второе окно' : undefined, execute: moveToOtherPane },
         { group: 'Окно', label: 'Разделить редактор', icon: 'columns-2', disabled: narrow.value || panes.value.length >= 2,
             reason: narrow.value ? 'Недоступно на узком экране' : panes.value.length >= 2 ? 'Окна уже разделены' : undefined, execute: splitWorkspace },
-        { group: 'Окно', label: 'Закрыть активное окно', disabled: panes.value.length < 2,
+        { group: 'Окно', label: 'Закрыть активное окно', icon: 'panel-left-close', disabled: panes.value.length < 2,
             reason: panes.value.length < 2 ? 'Есть только одно окно' : undefined, execute: () => closeWindow(activePane.value) },
         { group: 'Окно', label: maximized.value ? 'Свернуть активное окно' : 'Развернуть активное окно',
             icon: maximized.value ? 'minimize-2' : 'maximize-2', shortcut: 'Ctrl+Shift+F', execute: () => maximized.value = !maximized.value },
-        { group: 'Окно', label: 'Восстановить расположение', execute: resetWorkspace },
-        ...props.demo ? [{ group: 'Справка', label: 'Пример отчёта', execute: () => router.push('/reports/demo-run') }] : [],
-        { group: 'Справка', label: 'Горячие клавиши', shortcut: 'F1', execute: () => help.value = true },
+        { group: 'Окно', label: 'Восстановить расположение', icon: 'rotate-ccw', execute: resetWorkspace },
+        ...props.demo ? [{ group: 'Справка', label: 'Пример отчёта', icon: 'file-text' as const, execute: () => router.push('/reports/demo-run') }] : [],
+        { group: 'Справка', label: 'Горячие клавиши', icon: 'keyboard', shortcut: 'F1', execute: () => help.value = true },
     ];
 });
 function execute(label: string) {
@@ -602,7 +630,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
             :show-quick="settings.showQuick" :labels="settings.toolbarLabels"
             :left-open="narrow ? drawer === 'left' : layout.left"
             :right-open="narrow ? drawer === 'right' : layout.right" :bottom-open="layout.bottom"
-            @toggle="toggle" @account="router.push('/account')" @settings="settingsOpen = true"
+            @toggle="toggle" @account="router.push('/account')" @settings="router.push('/settings')"
             @logout="emit('logout')" />
         <div class="body">
             <div v-if="drawer" class="shade" @click="drawer = ''"></div>
@@ -615,6 +643,13 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                 @resize="layout.width = $event; resize()" />
             <main id="content" tabindex="-1">
                 <div class="panes" :class="{ split: panes.length > 1 && !maximized, maximized }" :style="gridStyle">
+                    <div v-if="narrow && current && current.kind !== 'home'" class="mobile-pagebar">
+                        <button type="button" class="icon-btn mobile-pagebar__back" aria-label="Назад" title="Назад"
+                            @click="goBack">
+                            <Icon name="arrow-left" :size="19" />
+                        </button>
+                        <span class="mobile-pagebar__title">{{ mobileTitle(current) }}</span>
+                    </div>
                     <nav v-for="(p, i) in panes" :key="'tabs-' + p.id" v-show="!maximized || p.id === activePane"
                         class="tabs pane-tabs" :class="{ current: p.id === activePane }" role="tablist"
                         :aria-label="i === 0 ? 'Вкладки левого окна' : 'Вкладки правого окна'" :style="navStyle(i)"
@@ -626,7 +661,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             @keydown.alt.left.prevent="reorderTabInPane(p.id, t.uid, j - 1)"
                             @keydown.alt.right.prevent="reorderTabInPane(p.id, t.uid, j + 1)">
                             <button role="tab" :aria-selected="p.active === t.uid" :title="title(t)"
-                                @click="selectTab(p.id, t.uid)">{{ title(t) }}</button>
+                                @click="selectTab(p.id, t.uid)"><span class="tab-label">{{ title(t) }}</span></button>
                             <button v-if="t.uid" class="icon-btn" :aria-label="t.pinned ? 'Открепить' : 'Закрепить'"
                                 :title="t.pinned ? 'Открепить' : 'Закрепить'" @click.stop="pin(t.uid)">
                                 <Icon name="pin" :size="13" :filled="t.pinned" />
@@ -708,6 +743,10 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                         <ResearchStatement v-else-if="t.kind === 'statement'" :api="researchApi" :research-id="t.id"
                             :statement-id="t.id" :version="t.version || undefined" :active="isTabVisible(t)"
                             @expired="emit('expired')" @saved="openStatement" />
+                        <MaterialPage v-else-if="t.kind === 'material'" :api="researchApi" :id="t.id"
+                            :version="t.version" :active="isTabVisible(t)" @expired="emit('expired')"
+                            @loaded="materialTitles.set(t.id + ':' + t.version, $event)" />
+                        <SettingsPage v-else-if="t.kind === 'settings'" @reset-layout="resetWorkspace" />
                         <Reader v-else-if="['document', 'report'].includes(t.kind)" :api="api"
                             :source="t.kind === 'document' ? { id: t.id, version: t.version } : undefined"
                             :geo="materials.some(m => m.key.id === t.id && m.kind === 'geojson')"
@@ -757,7 +796,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                 <span class="status-dot" :class="{ failed }"></span>
                 {{ failed ? 'Ошибка связи' : demo ? 'Локально' : 'Сеанс активен' }}
             </button>
-            <span>{{ editor?.status || item?.title || (current ? title(current) : 'Нет активной вкладки') }}</span>
+            <span class="footer-context">{{ editor?.status || item?.title || (current ? title(current) : 'Нет активной вкладки') }}</span>
         </footer>
         <n-modal v-model:show="help" preset="card" title="Горячие клавиши" style="width:min(460px,96vw)">
             <div v-for="c in commands.filter(c => c.shortcut)" :key="c.label" class="panel-heading">
@@ -787,6 +826,5 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                 </div>
             </div>
         </n-modal>
-        <SettingsDialog v-model:show="settingsOpen" @reset-layout="resetWorkspace" />
     </div>
 </template>

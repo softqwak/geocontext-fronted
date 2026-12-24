@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { NModal } from 'naive-ui';
 import type {
     AgentRef, Counterparty, MaterialVersion, Permissions, PolicyDraft, ResearchApi, ResearchQuestion,
@@ -11,11 +12,11 @@ import {
 import { dateLabel } from '../../api/contract.ts';
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
-import MaterialPreviewModal from './MaterialPreviewModal.vue';
 import MaterialLine from './MaterialLine.vue';
 import CopyableId from '../../shared/CopyableId.vue';
 import Icon from '../../shared/Icon.vue';
 
+const router = useRouter();
 const props = defineProps<{
     api: ResearchApi;
     demo: boolean;
@@ -48,9 +49,6 @@ const agent = ref<AgentRef>();
 const notice = ref('');
 let searchRequest = 0;
 let libraryRequest = 0;
-
-const previewShow = ref(false);
-const previewMaterial = ref<MaterialVersion>();
 
 const questionShow = ref(false);
 const previewQuestion = ref<ResearchQuestion>();
@@ -190,8 +188,7 @@ function clearHighlight() {
     emit('highlight', null);
 }
 function showPreview(material: MaterialVersion) {
-    previewMaterial.value = material;
-    previewShow.value = true;
+    void router.push({ name: 'material', params: { id: material.id, version: material.version } });
 }
 function showQuestion(question: ResearchQuestion) {
     previewQuestion.value = question;
@@ -501,7 +498,7 @@ defineExpose({ refresh: reload, library, counterparties });
                 <div class="policy-draft-card">
                     <div class="panel-heading">
                         <strong>Политика нового материала</strong>
-                        <span class="status-pill draft">Черновик политики, fixed=false</span>
+                        <span class="status-pill draft">Черновик политики</span>
                     </div>
                     <div v-if="uploadPermissions" class="policy-rights">
                         <label v-for="right in rightLabels" :key="right.key" class="policy-right" :title="right.hint">
@@ -512,7 +509,7 @@ defineExpose({ refresh: reload, library, counterparties });
                             <small>{{ right.hint }}</small>
                         </label>
                     </div>
-                    <p class="policy-note">Перед подписью матрицу можно изменить. После подтверждения текущий агент подписывает материал, и политика фиксируется (fixed=true).</p>
+                    <p class="policy-note">Перед подписью права можно изменить. После подтверждения текущий агент подписывает материал, и права фиксируются.</p>
                     <p v-if="agent" class="policy-note">Подпись: <AuthorChip :agent="agent" compact /></p>
                 </div>
                 <p v-if="uploadError" class="palette-error" role="alert">{{ uploadError }}</p>
@@ -524,8 +521,6 @@ defineExpose({ refresh: reload, library, counterparties });
                 </div>
             </div>
         </n-modal>
-
-        <MaterialPreviewModal v-model:show="previewShow" :api="api" :material="previewMaterial" />
 
         <n-modal v-model:show="questionShow" preset="card"
             :title="previewQuestion ? 'Вопрос контрагента' : 'Вопрос'" style="width:min(680px,95vw)">

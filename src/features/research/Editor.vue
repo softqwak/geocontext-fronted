@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, isRouteUnavailable } from '../../api/api.ts';
 import {
@@ -21,10 +22,9 @@ import RightPulse from './RightPulse.vue';
 import RunsTab from './RunsTab.vue';
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
-import MaterialPreviewModal from './MaterialPreviewModal.vue';
 import MaterialLine from './MaterialLine.vue';
-import CopyableId from '../../shared/CopyableId.vue';
 
+const router = useRouter();
 const props = defineProps<{
     api: ResearchApi;
     demo: boolean;
@@ -79,9 +79,6 @@ const {
 } = draft;
 
 const deleteTarget = ref<{ id: string; text: string; signed: boolean; materialCount: number }>();
-
-const previewShow = ref(false);
-const previewMaterial = ref<MaterialVersion>();
 
 const titleInput = ref<HTMLInputElement>();
 const addQuestionButton = ref<HTMLButtonElement>();
@@ -725,8 +722,7 @@ function addMaterialToQuestion(question: ResearchQuestion) {
     pulseOpen.value = false;
 }
 function openPreview(material: MaterialVersion) {
-    previewMaterial.value = material;
-    previewShow.value = true;
+    void router.push({ name: 'material', params: { id: material.id, version: material.version } });
 }
 function showOnMap(material: MaterialVersion) {
     if (material.kind !== 'geojson') return;
@@ -1151,7 +1147,6 @@ onUnmounted(() => {
                         <Icon v-else-if="!dirty && study && study.status !== 'draft'" name="circle-check" :size="13" />
                         {{ status || 'Загрузка' }}
                     </span>
-                    <small class="header-owner" v-if="study">ID: {{ study.id }}</small>
                 </div>
                 <template v-if="study">
                     <div class="research-header__main">
@@ -1203,12 +1198,6 @@ onUnmounted(() => {
                                 </div>
                             </n-popover>
                         </div>
-                    </div>
-                    <div class="research-header__meta">
-                        <small v-if="study.etag">ETag: <code class="identifier">{{ study.etag }}</code></small>
-                        <small v-if="study.previous">previous: {{ study.previous.id }}:{{ study.previous.version }}</small>
-                        <small v-if="study.derivedFrom">derivedFrom: {{ study.derivedFrom.id }}:{{ study.derivedFrom.version }}</small>
-                        <small v-if="study.editorDid">Редактор версии: <CopyableId :value="study.editorDid" label="DID редактора" /></small>
                     </div>
                     <n-alert v-if="saveError" type="error" class="save-alert">
                         {{ saveError }}
@@ -1434,7 +1423,5 @@ onUnmounted(() => {
                 </div>
             </div>
         </n-modal>
-
-        <MaterialPreviewModal v-model:show="previewShow" :api="api" :material="previewMaterial" />
     </div>
 </template>

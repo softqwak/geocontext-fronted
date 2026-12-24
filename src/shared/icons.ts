@@ -27,6 +27,7 @@ export const icons = {
     'chevron-down': '<path d="m6 9 6 6 6-6"/>',
     'chevron-up': '<path d="m18 15-6-6-6 6"/>',
     'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+    'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     'chevron-right': '<path d="m9 18 6-6-6-6"/>',
     'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     'ellipsis': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',

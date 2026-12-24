@@ -113,7 +113,7 @@ function reportToken(run: ResearchRun) {
                     </div>
                     <p v-else class="pulse-empty">Результат формируется или недоступен в краткой сводке.</p>
                     <button type="button" class="small-btn small-btn--primary" @click="emit('open-report', reportToken(run))">
-                        <Icon name="circle-check" :size="13" />Открыть утверждение
+                        <Icon name="search" :size="13" />Проверить ответ
                     </button>
                 </template>
                 <template v-else-if="run.state === 'failed'">

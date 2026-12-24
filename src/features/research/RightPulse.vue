@@ -174,7 +174,7 @@ function jump(issue: ReadinessIssue) {
                 </div>
                 <button v-if="lastReport" type="button" class="small-btn"
                     @click="emit('open-report', lastReport.runId + ':' + lastReport.version)">
-                    <Icon name="circle-check" :size="13" />Предыдущее утверждение
+                    <Icon name="circle-check" :size="13" />Предыдущий результат
                 </button>
                 <p v-else class="pulse-empty">Успешных результатов пока нет.</p>
             </template>
@@ -208,7 +208,7 @@ function jump(issue: ReadinessIssue) {
                     </div>
                     <button type="button" class="small-btn small-btn--primary"
                         @click="emit('open-report', lastReport.runId + ':' + lastReport.version)">
-                        Открыть утверждение
+                        <Icon name="search" :size="13" />Проверить ответ
                     </button>
                 </div>
             </template>

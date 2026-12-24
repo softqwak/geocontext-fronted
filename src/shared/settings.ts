@@ -31,7 +31,7 @@ export type Settings = {
 };
 
 export const colorPresets = [
-    { id: 'emerald', label: 'Изумрудный', value: '#08694f' },
+    { id: 'emerald', label: 'Изумрудный', value: '#0c6b54' },
     { id: 'ocean', label: 'Синий', value: '#2563eb' },
     { id: 'indigo', label: 'Индиго', value: '#4f46e5' },
     { id: 'teal', label: 'Бирюзовый', value: '#0e7490' },
@@ -46,15 +46,15 @@ export const diagnosticsTabs: DiagnosticsTab[] = ['Запуски', 'Журна�
 
 export const settingsDefaults: Settings = {
     theme: 'system',
-    primary: '#08694f',
+    primary: '#0c6b54',
     density: 0,
     fontSize: 13,
     radius: 4,
     reducedMotion: false,
     toolbarLabels: true,
-    left: true,
-    right: true,
-    bottom: true,
+    left: false,
+    right: false,
+    bottom: false,
     width: 248,
     inspector: 268,
     height: 145,
@@ -64,7 +64,7 @@ export const settingsDefaults: Settings = {
     defaultSort: 'Изменено',
     sortDescending: true,
     autosaveDelay: 400,
-    showQuick: true,
+    showQuick: false,
     showStatus: true,
     diagnosticsTab: 'Запуски',
 };
@@ -168,7 +168,7 @@ export function resetLayoutSettings() {
 }
 
 function rgb(color: string) {
-    const value = hex(color, '#08694f');
+    const value = hex(color, '#0c6b54');
     return [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
 }
 
@@ -188,12 +188,12 @@ export function onColor(color: string) {
 }
 
 const lightPalette = {
-    bg: '#f3f5f5', panel: '#ffffff', surface: '#f6f8f8', muted: '#596964',
-    text: '#23332f', border: '#c8d2cf', line: '#d7dede', hover: '#e7efec', danger: '#b42318',
+    bg: '#f2f5f6', panel: '#ffffff', surface: '#f7f9fa', muted: '#5d6d68',
+    text: '#182622', border: '#cbd6d3', line: '#d9e1e1', hover: '#e8f0ee', danger: '#b42318',
 };
 const darkPalette = {
-    bg: '#111816', panel: '#18211e', surface: '#151d1a', muted: '#98aaa4',
-    text: '#e2ece8', border: '#35453f', line: '#2e3c37', hover: '#24342f', danger: '#f97066',
+    bg: '#0d1513', panel: '#151f1c', surface: '#111a17', muted: '#96aba3',
+    text: '#e4eeea', border: '#34463f', line: '#2a3a35', hover: '#21332d', danger: '#f97066',
 };
 
 const systemDark = ref(false);
@@ -230,7 +230,7 @@ export function useAppearance() {
                 heightSmall: (unit - 1) + 'px',
                 heightMedium: (unit + 2) + 'px',
                 heightLarge: (unit + 6) + 'px',
-                fontFamily: '"Segoe UI", system-ui, -apple-system, sans-serif',
+                fontFamily: '"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
                 bodyColor: palette.bg,
                 cardColor: palette.panel,
                 modalColor: palette.panel,

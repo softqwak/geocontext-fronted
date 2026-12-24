@@ -41,7 +41,7 @@ export default defineConfig(({ command, mode }) => ({
     server: {
         fs: {
             allow: ['src', 'node_modules', 'index.html'],
-            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/demo/**', '**/contract/**'],
+            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', 'demo/**', 'contract/**'],
         },
     },
     define: { __DEMO__: command === 'serve' && mode === 'demo' },

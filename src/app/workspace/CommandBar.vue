@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { NDrawer, NDrawerContent, NDropdown, NModal, NPopover } from 'naive-ui';
-import { menuOptions, invoke, shortcut, shortcutLabel, type Command } from './commands.ts';
+import { invoke, shortcut, shortcutLabel, type Command } from './commands.ts';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -27,23 +28,18 @@ const agentOptions = [
     { type: 'divider', key: 'agent-divider' },
     { key: 'logout', label: 'Выйти' },
 ];
+const route = useRoute();
 const menu = ref(false);
 const palette = ref(false);
 const panels = ref(false);
 const search = ref('');
-const groups = computed(() => [...new Set(props.commands.map(c => c.group))]);
-const matches = computed(() => props.commands.filter(c => (c.group + ' ' + c.label).toLowerCase().includes(search.value.toLowerCase())));
-function options(group: string) {
-    return menuOptions(props.commands.filter(c => c.group === group).map(c => ({
-        key: c.label,
-        label: c.label,
-        shortcut: c.shortcut,
-        disabled: c.disabled,
-        reason: c.reason,
-        danger: c.danger,
-        submenu: c.submenu,
-    })));
-}
+const available = computed(() => props.narrow ? props.commands.filter(c => c.group !== 'Окно') : props.commands);
+const groups = computed(() => [...new Set(available.value.map(c => c.group))]);
+const matches = computed(() => available.value.filter(c => (c.group + ' ' + c.label).toLowerCase().includes(search.value.toLowerCase())));
+const quickCommands = computed(() => props.commands.filter(c =>
+    c.icon && ['Новое исследование', 'Библиотека', 'Поиск команды'].includes(c.label)));
+const activeNav = computed(() => route.path === '/' ? 'home' : route.path.startsWith('/library') ? 'library'
+    : route.path.startsWith('/account') ? 'account' : '');
 function choose(label: string) {
     palette.value = menu.value = false;
     invoke(props.commands.find(c => c.label === label));
@@ -71,30 +67,23 @@ onUnmounted(() => window.removeEventListener('keydown', keys));
 
 <template>
     <header class="menubar">
-        <button v-if="narrow" class="menu-btn" @click="menu = true"><Icon name="menu" /><span>Меню</span></button>
-        <router-link class="brand" to="/">
-            <Icon name="layers" :size="20" />
-            <span>Геоконтекст</span>
+        <button v-if="narrow" class="menu-btn" aria-label="Меню" title="Меню" @click="menu = true">
+            <Icon name="menu" :size="19" />
+        </button>
+        <router-link class="brand" to="/" aria-label="Геоконтекст">
+            <Icon name="layers" :size="19" />
+            <span v-if="!narrow">Геоконтекст</span>
         </router-link>
-        <template v-if="!narrow">
-            <n-dropdown v-for="group in groups" :key="group" trigger="click" :options="options(group)" @select="choose">
-                <button>{{ group }}</button>
-            </n-dropdown>
-        </template>
+        <nav v-if="!narrow" class="topnav" aria-label="Разделы">
+            <router-link to="/" :class="{ active: activeNav === 'home' }">Исследования</router-link>
+            <router-link to="/library" :class="{ active: activeNav === 'library' }">Библиотека</router-link>
+            <router-link to="/account" :class="{ active: activeNav === 'account' }">Личный кабинет</router-link>
+        </nav>
         <small v-if="demo" class="demo">Демо</small>
-        <n-dropdown trigger="click" :options="agentOptions" @select="chooseAgent">
-            <button type="button" class="agent-menu" :title="'Агент: ' + agent + '. Меню агента'"
-                :aria-label="'Меню агента: ' + agent" aria-haspopup="menu">
-                <Icon name="user" :size="15" />
-                <span class="agent-name">{{ agent }}</span>
-                <Icon name="chevron-down" :size="13" />
-            </button>
-        </n-dropdown>
-    </header>
-    <nav class="quick" aria-label="Панель инструментов">
-        <n-popover v-model:show="panels" trigger="click" placement="bottom-start">
+        <span class="menubar__spacer"></span>
+        <n-popover v-if="!narrow" v-model:show="panels" trigger="click" placement="bottom-end">
             <template #trigger>
-                <button class="panels-trigger" :aria-expanded="panels" aria-haspopup="true" title="Панели">
+                <button type="button" class="menubar__tool" :aria-expanded="panels" aria-haspopup="true" title="Рабочие панели">
                     <Icon name="layout-grid" :size="15" />
                     <span>Панели</span>
                     <Icon name="chevron-down" :size="13" />
@@ -121,28 +110,53 @@ onUnmounted(() => window.removeEventListener('keydown', keys));
                 </button>
             </div>
         </n-popover>
-        <template v-if="showQuick">
-            <template v-for="c in commands" :key="c.label">
-                <button v-if="c.icon" :title="commandTitle(c)"
-                    :aria-label="c.label" :disabled="c.disabled"
-                    :class="{ primary: c.label === 'Новое исследование', 'action-danger': c.danger }"
-                    @click="invoke(c)">
-                    <Icon :name="c.icon" :size="15" />
-                    <span v-if="labels && c.tool">{{ c.tool }}</span>
-                </button>
-            </template>
+        <button type="button" class="menubar__tool" title="Поиск команды (Ctrl+K)" aria-label="Поиск команды"
+            @click="open">
+            <Icon name="search" :size="15" />
+            <span v-if="!narrow">Команды</span>
+            <kbd v-if="!narrow" class="menubar__kbd">Ctrl+K</kbd>
+        </button>
+        <n-dropdown trigger="click" :options="agentOptions" @select="chooseAgent">
+            <button type="button" class="agent-menu" :title="'Агент: ' + agent + '. Меню агента'"
+                :aria-label="'Меню агента: ' + agent" aria-haspopup="menu">
+                <span class="agent-avatar"><Icon name="user" :size="14" /></span>
+                <span v-if="!narrow" class="agent-name">{{ agent }}</span>
+                <Icon v-if="!narrow" name="chevron-down" :size="13" />
+            </button>
+        </n-dropdown>
+    </header>
+    <nav v-if="showQuick" class="quick" aria-label="Панель инструментов">
+        <template v-for="c in quickCommands" :key="c.label">
+            <button v-if="c.icon" :title="commandTitle(c)"
+                :aria-label="c.label" :disabled="c.disabled"
+                :class="{ primary: c.label === 'Новое исследование', 'action-danger': c.danger }"
+                @click="invoke(c)">
+                <Icon :name="c.icon" :size="15" />
+                <span v-if="labels && c.tool">{{ c.tool }}</span>
+            </button>
         </template>
     </nav>
-    <n-drawer v-model:show="menu" placement="left" :width="285">
-        <n-drawer-content title="Геоконтекст" closable>
-            <div v-for="group in groups" :key="group" class="stack menu-list">
-                <strong>{{ group }}</strong>
-                <button v-for="c in commands.filter(c => c.group === group)" :key="c.label" :disabled="c.disabled"
-                    :class="{ 'action-danger': c.danger }" :title="c.disabled && c.reason ? c.reason : undefined"
-                    @click="choose(c.label)">
-                    {{ c.label }}
-                    <small v-if="c.disabled && c.reason">{{ c.reason }}</small>
-                </button>
+    <n-drawer v-model:show="menu" placement="left" :width="292">
+        <n-drawer-content body-content-style="padding: 0;">
+            <div class="drawer-menu">
+                <div class="drawer-menu__top">
+                    <button type="button" class="icon-btn drawer-menu__close" aria-label="Закрыть меню"
+                        title="Закрыть меню" @click="menu = false">
+                        <Icon name="x" :size="18" />
+                    </button>
+                </div>
+                <section v-for="group in groups" :key="group" class="drawer-menu__group">
+                    <strong class="drawer-menu__title">{{ group }}</strong>
+                    <button v-for="c in available.filter(c => c.group === group)" :key="c.label" type="button"
+                        class="drawer-menu__item" :disabled="c.disabled" :class="{ 'action-danger': c.danger }"
+                        :title="c.disabled && c.reason ? c.reason : undefined" @click="choose(c.label)">
+                        <span class="drawer-menu__icon"><Icon v-if="c.icon" :name="c.icon" :size="16" /></span>
+                        <span class="drawer-menu__text">
+                            {{ c.label }}
+                            <small v-if="c.disabled && c.reason">{{ c.reason }}</small>
+                        </span>
+                    </button>
+                </section>
             </div>
         </n-drawer-content>
     </n-drawer>

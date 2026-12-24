@@ -52,11 +52,6 @@ const hasUpdate = computed(() => props.material.latestVersion > props.material.v
                 <AuthorChip :agent="material.author" :signature="signature" compact />
                 <PolicyBadge v-if="showPolicy" :policy="material.policy" :rights="material.rights" :status="material.status" compact />
             </div>
-            <div v-if="material.etag || material.derivedFrom || material.previous" class="material-line__meta">
-                <span v-if="material.etag">ETag: <code class="identifier">{{ material.etag }}</code></span>
-                <span v-if="material.previous">previous: {{ material.previous.id }}:{{ material.previous.version }}</span>
-                <span v-if="material.derivedFrom">derivedFrom: {{ material.derivedFrom.id }}:{{ material.derivedFrom.version }}</span>
-            </div>
             <div v-if="hasUpdate || material.kind === 'geojson' || removable" class="material-line__actions">
                 <button v-if="material.kind === 'geojson'" type="button" class="small-btn"
                     @click="emit('showMap', material)">

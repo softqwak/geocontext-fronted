@@ -20,12 +20,12 @@ export const researchActions: ResearchAction[] = [
     { id: 'map', label: 'Карта', group: 'Открыть', icon: 'map' },
     { id: 'runs', label: 'История запусков', group: 'Открыть', icon: 'history' },
     { id: 'report', label: 'Утверждение', group: 'Открыть', icon: 'circle-check' },
-    { id: 'rename', label: 'Переименовать', group: 'Изменить' },
-    { id: 'duplicate', label: 'Дублировать', group: 'Изменить' },
+    { id: 'rename', label: 'Переименовать', group: 'Изменить', icon: 'edit' },
+    { id: 'duplicate', label: 'Дублировать', group: 'Изменить', icon: 'copy' },
     { id: 'favorite', label: 'В избранное', group: 'Изменить', icon: 'star' },
     { id: 'archive', label: 'В архив', group: 'Изменить', icon: 'archive' },
     { id: 'materials', label: 'Материалы исследования', group: 'Данные', icon: 'paperclip' },
-    { id: 'export', label: 'Экспорт', group: 'Данные' },
+    { id: 'export', label: 'Экспорт', group: 'Данные', icon: 'upload' },
     { id: 'delete', label: 'Удалить', group: 'Опасные действия', icon: 'trash-2', danger: true },
 ];
 

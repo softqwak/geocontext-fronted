@@ -4,10 +4,9 @@ import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError } from '../../api/api.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    agentOf, canDerive, canSupplement, cloneStudy, runStateLabels,
+    canDerive, canSupplement, cloneStudy, questionReady, runStateLabels,
     type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput,
 } from '../../api/research-model.ts';
-import AuthorChip from './AuthorChip.vue';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -28,6 +27,7 @@ const emit = defineEmits<{
 const query = ref('');
 const filter = ref<'all' | 'favorite' | 'archive'>('all');
 const status = ref('');
+const tour = ref(false);
 const error = ref('');
 const busyId = ref('');
 const renamingId = ref('');
@@ -55,12 +55,81 @@ const shown = computed(() => props.list
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
 
 const title = computed(() => filter.value === 'favorite' ? 'Избранное' : filter.value === 'archive' ? 'Архив' : 'Исследования');
+const scopeCounts = computed(() => ({
+    all: props.list.filter(study => !study.archived).length,
+    favorite: props.list.filter(study => !study.archived && study.favorite).length,
+    archive: props.list.filter(study => study.archived).length,
+}));
+const activeStudies = computed(() => props.list.filter(study => !study.archived));
+const withResult = computed(() => activeStudies.value.filter(study => !!study.latestSuccessfulRunId).length);
+const materialCount = computed(() => activeStudies.value.reduce((sum, study) =>
+    sum + study.questions.reduce((inner, question) => inner + question.materials.length, 0), 0));
+const questionCount = computed(() => activeStudies.value.reduce((sum, study) => sum + study.questions.length, 0));
+const readyQuestionCount = computed(() => activeStudies.value.reduce((sum, study) =>
+    sum + study.questions.filter(questionReady).length, 0));
+const attentionStudies = computed(() => activeStudies.value
+    .filter(study => !study.latestSuccessfulRunId
+        && !(study.questions.length > 0 && study.questions.every(questionReady)))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 3));
 defineExpose({ filter, query });
 
 function statusLabel(study: ResearchStudy) {
     if (study.archived) return 'Архив';
     if (study.latestSuccessfulRunId) return 'Есть результат';
     return study.status === 'draft' ? 'Черновик' : 'Без результата';
+}
+
+function plural(count: number, one: string, few: string, many: string) {
+    const tail = count % 100;
+    if (tail >= 11 && tail <= 14) return many;
+    const last = count % 10;
+    if (last === 1) return one;
+    if (last >= 2 && last <= 4) return few;
+    return many;
+}
+
+function studyFacts(study: ResearchStudy) {
+    const questions = study.questions.length;
+    const materials = study.questions.reduce((sum, question) => sum + question.materials.length, 0);
+    return `${questions} ${plural(questions, 'вопрос', 'вопроса', 'вопросов')}, ${materials} ${plural(materials, 'материал', 'материала', 'материалов')}`;
+}
+
+function shortDate(iso: string) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return dateLabel(iso);
+    const currentYear = new Date().getFullYear();
+    return date.toLocaleDateString('ru', {
+        day: 'numeric',
+        month: 'short',
+        ...(date.getFullYear() === currentYear ? {} : { year: 'numeric' }),
+    });
+}
+
+function nextStep(study: ResearchStudy) {
+    if (study.latestSuccessfulRunId) {
+        return {
+            label: 'Открыть ответ',
+            hint: 'Результат готов: проверьте основание и примите решение',
+            icon: 'circle-check' as const,
+            kind: 'result' as const,
+        };
+    }
+    const allReady = study.questions.length > 0 && study.questions.every(questionReady);
+    if (allReady) {
+        return {
+            label: 'Открыть и запустить',
+            hint: 'Вопросы и материалы готовы, осталось запустить исследование',
+            icon: 'play' as const,
+            kind: 'editor' as const,
+        };
+    }
+    return {
+        label: study.questions.length ? 'Продолжить настройку' : 'Начать настройку',
+        hint: study.questions.length ? 'Заполните вопросы и добавьте материалы к каждому' : 'Добавьте первый вопрос и источники',
+        icon: 'edit' as const,
+        kind: 'editor' as const,
+    };
 }
 
 function canEdit(study: ResearchStudy) {
@@ -188,91 +257,169 @@ async function confirmDelete() {
 
 <template>
     <div class="catalog research-catalog">
-        <div class="tools catalog-tools">
-            <h2>{{ title }}: {{ shown.length }}</h2>
-            <input v-model="query" type="search" aria-label="Поиск исследований" placeholder="Поиск по названию, вопросу или автору" />
-            <select v-model="filter" aria-label="Отбор исследований">
-                <option value="all">Все</option>
-                <option value="favorite">Избранное</option>
-                <option value="archive">Архив</option>
-            </select>
-            <select v-model="status" aria-label="Статус">
-                <option value="">Любой статус</option>
-                <option value="report">Есть результат</option>
-                <option value="draft">Без результата</option>
-            </select>
-            <router-link to="/research/new" class="card-action primary">
-                <Icon name="plus" :size="14" />Новое исследование
+        <h1 class="catalog-sr-title">{{ title }}</h1>
+
+        <div class="catalog-topbar">
+            <router-link to="/research/new" class="catalog-new">
+                <Icon name="plus" :size="17" />Новое исследование
             </router-link>
+            <button type="button" class="catalog-tour-btn" @click="tour = true">
+                <Icon name="info" :size="16" />Экскурсия
+            </button>
         </div>
+
+        <div class="catalog-controls">
+            <div class="catalog-search">
+                <Icon name="search" :size="17" />
+                <input v-model="query" type="search" aria-label="Поиск исследований"
+                    placeholder="Поиск по названию, вопросу или автору" />
+            </div>
+            <div class="catalog-filters">
+                <div class="catalog-scope" role="group" aria-label="Отбор исследований">
+                    <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">
+                        Все<span class="catalog-scope__count">{{ scopeCounts.all }}</span>
+                    </button>
+                    <button type="button" :aria-pressed="filter === 'favorite'" @click="filter = 'favorite'">
+                        Избранное<span v-if="scopeCounts.favorite" class="catalog-scope__count">{{ scopeCounts.favorite }}</span>
+                    </button>
+                    <button type="button" :aria-pressed="filter === 'archive'" @click="filter = 'archive'">
+                        Архив<span v-if="scopeCounts.archive" class="catalog-scope__count">{{ scopeCounts.archive }}</span>
+                    </button>
+                </div>
+                <label class="catalog-status">
+                    <Icon name="filter" :size="14" />
+                    <select v-model="status" aria-label="Статус">
+                        <option value="">Любой статус</option>
+                        <option value="report">Есть результат</option>
+                        <option value="draft">Без результата</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+
         <n-alert v-if="error" type="error" class="catalog-alert">
             {{ error }} <button type="button" class="small-btn" @click="error = ''; reload()">Обновить</button>
         </n-alert>
+
         <div v-if="!shown.length" class="start-empty catalog-empty">
-            <Icon name="search" :size="22" />
-            <strong>Нет подходящих исследований</strong>
-            <p>Измените фильтр или создайте новое исследование.</p>
+            <Icon name="search" :size="24" />
+            <strong>{{ query.trim() || status || filter !== 'all' ? 'Нет подходящих исследований' : 'Пока нет исследований' }}</strong>
+            <p>{{ query.trim() || status || filter !== 'all' ? 'Измените фильтр или начните новое исследование.' : 'Создайте первое исследование, чтобы задать вопросы и подключить источники.' }}</p>
+            <router-link v-if="filter === 'all' && !query.trim() && !status" to="/research/new" class="catalog-new">
+                <Icon name="plus" :size="16" />Новое исследование
+            </router-link>
         </div>
+
         <ul v-else class="research-list">
             <li v-for="study in shown" :key="study.id" class="research-row"
                 :class="{ chosen: selected === study.id, archived: study.archived }"
                 @click="emit('select', study)">
-                <button v-if="study.owned" type="button" class="icon-btn favorite" :class="{ active: study.favorite }"
-                    :disabled="busyId === study.id"
-                    :aria-label="study.favorite ? 'Убрать из избранного' : 'В избранное'"
-                    :title="study.favorite ? 'Убрать из избранного' : 'В избранное'"
-                    @click.stop="choose(study, 'favorite')">
-                    <Icon name="star" :size="15" :filled="study.favorite" />
-                </button>
-                <span v-else class="icon-space"></span>
                 <div class="research-row__main">
-                    <input v-if="renamingId === study.id" v-model="renameValue" class="research-row__rename"
-                        aria-label="Новое название" :disabled="busyId === study.id"
-                        @click.stop @keydown.enter="applyRename(study)" @keydown.esc="renamingId = ''"
-                        @blur="applyRename(study)" />
-                    <router-link v-else class="study-title" :to="{ name: 'editor', params: { id: study.id } }"
-                        @click="emit('select', study)">{{ study.title || 'Без названия' }}</router-link>
+                    <div class="research-row__title-row">
+                        <input v-if="renamingId === study.id" v-model="renameValue" class="research-row__rename"
+                            aria-label="Новое название" :disabled="busyId === study.id"
+                            @click.stop @keydown.enter="applyRename(study)" @keydown.esc="renamingId = ''"
+                            @blur="applyRename(study)" />
+                        <router-link v-else class="study-title" :to="{ name: 'editor', params: { id: study.id } }"
+                            @click="emit('select', study)">{{ study.title || 'Без названия' }}</router-link>
+                        <div class="research-row__tools">
+                            <button v-if="study.owned" type="button" class="icon-btn favorite" :class="{ active: study.favorite }"
+                                :disabled="busyId === study.id"
+                                :aria-label="study.favorite ? 'Убрать из избранного' : 'В избранное'"
+                                :title="study.favorite ? 'Убрать из избранного' : 'В избранное'"
+                                @click.stop="choose(study, 'favorite')">
+                                <Icon name="star" :size="16" :filled="study.favorite" />
+                            </button>
+                            <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
+                                <template #trigger>
+                                    <button type="button" class="icon-btn" :disabled="busyId === study.id"
+                                        :aria-label="'Действия: ' + study.title" title="Действия"
+                                        @click.stop><Icon name="ellipsis" :size="17" /></button>
+                                </template>
+                                <div class="question-menu" role="menu" :aria-label="'Действия: ' + study.title">
+                                    <button type="button" role="menuitem" @click="choose(study, 'open')">Открыть</button>
+                                    <button v-for="item in menu(study)" :key="item.id" type="button" role="menuitem"
+                                        :class="{ 'action-danger': item.danger }" :disabled="item.disabled"
+                                        :title="item.reason || item.label" @click="choose(study, item.id)">
+                                        <span>{{ item.label }}</span>
+                                        <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
+                                    </button>
+                                </div>
+                            </n-popover>
+                        </div>
+                    </div>
                     <div class="research-row__meta">
                         <span class="status-pill" :class="study.archived ? 'archived' : study.latestSuccessfulRunId ? 'success' : 'draft'">
                             <Icon :name="study.archived ? 'archive' : study.latestSuccessfulRunId ? 'circle-check' : 'file-text'" :size="12" />
                             {{ statusLabel(study) }}
                         </span>
-                        <span>Вопросов: {{ study.questions.length }}</span>
-                        <span>Материалов: {{ study.questions.reduce((sum, item) => sum + item.materials.length, 0) }}</span>
-                        <span>Версия {{ study.version }}</span>
-                        <span>{{ dateLabel(study.updatedAt) }}</span>
-                        <span v-if="!study.owned">Контрагент: {{ study.owner.name }}</span>
-                    </div>
-                    <div class="research-row__authors">
-                        <AuthorChip v-for="item in study.authors" :key="item.did" :agent="agentOf(item)"
-                            :role="item.role"
-                            :signature="[...study.signatures].reverse().find(s => s.signerDid === item.did)"
-                            compact />
+                        <span class="research-row__facts">{{ studyFacts(study) }}</span>
+                        <time :datetime="study.updatedAt">{{ shortDate(study.updatedAt) }}</time>
+                        <span v-if="!study.owned" class="research-row__owner">{{ study.owner.name }}</span>
                     </div>
                 </div>
-                <div class="research-row__actions">
-                    <router-link v-if="study.latestSuccessfulRunId" class="small-btn"
-                        :to="{ name: 'result', params: { id: study.id, run: study.latestSuccessfulRunId } }"
-                        @click.stop>Открыть утверждение</router-link>
-                    <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
-                        <template #trigger>
-                            <button type="button" class="icon-btn" :disabled="busyId === study.id"
-                                :aria-label="'Действия: ' + study.title" title="Действия"
-                                @click.stop><Icon name="ellipsis" :size="15" /></button>
-                        </template>
-                        <div class="question-menu" role="menu" :aria-label="'Действия: ' + study.title">
-                            <button type="button" role="menuitem" @click="choose(study, 'open')">Открыть</button>
-                            <button v-for="item in menu(study)" :key="item.id" type="button" role="menuitem"
-                                :class="{ 'action-danger': item.danger }" :disabled="item.disabled"
-                                :title="item.reason || item.label" @click="choose(study, item.id)">
-                                <span>{{ item.label }}</span>
-                                <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
-                            </button>
-                        </div>
-                    </n-popover>
-                </div>
+                <router-link v-if="nextStep(study).kind === 'result'" class="research-row__cta"
+                    :to="{ name: 'result', params: { id: study.id, run: study.latestSuccessfulRunId } }"
+                    @click.stop>
+                    <span class="research-row__cta-label"><Icon :name="nextStep(study).icon" :size="15" />{{ nextStep(study).label }}</span>
+                    <Icon class="research-row__cta-arrow" name="chevron-right" :size="16" />
+                </router-link>
+                <router-link v-else class="research-row__cta"
+                    :to="{ name: 'editor', params: { id: study.id } }" @click.stop>
+                    <span class="research-row__cta-label"><Icon :name="nextStep(study).icon" :size="15" />{{ nextStep(study).label }}</span>
+                    <Icon class="research-row__cta-arrow" name="chevron-right" :size="16" />
+                </router-link>
             </li>
         </ul>
+
+        <n-modal v-model:show="tour" preset="card" title="Экскурсия по исследованиям" class="catalog-tour"
+            style="width:min(580px,94vw)">
+            <div class="catalog-tour__body">
+                <p class="catalog-tour__lead">Вопросы, источники и проверяемые ответы. У каждого исследования показано следующее осмысленное действие.</p>
+                <dl class="catalog-tour__metrics" aria-label="Сводка по активным исследованиям">
+                    <div><dt>Активных</dt><dd>{{ activeStudies.length }}</dd></div>
+                    <div><dt>С результатом</dt><dd>{{ withResult }}</dd></div>
+                    <div><dt>Вопросов</dt><dd>{{ questionCount }}</dd></div>
+                    <div><dt>Материалов</dt><dd>{{ materialCount }}</dd></div>
+                </dl>
+                <div v-if="questionCount" class="catalog-tour__progress">
+                    <progress max="100" :value="Math.round(readyQuestionCount / questionCount * 100)"
+                        aria-label="Доля готовых вопросов"></progress>
+                    <span>{{ readyQuestionCount }} из {{ questionCount }} вопросов готовы к запуску</span>
+                </div>
+                <section class="catalog-tour__section">
+                    <h3>Как проверяется ответ</h3>
+                    <ol class="catalog-steps">
+                        <li>
+                            <span class="catalog-step__number">1</span>
+                            <div><strong>Вопрос и источники</strong><small>Добавьте документы и GeoJSON с точными редакциями.</small></div>
+                        </li>
+                        <li>
+                            <span class="catalog-step__number">2</span>
+                            <div><strong>Запуск и цитаты</strong><small>Получите ответ с выдержками и оценкой уверенности.</small></div>
+                        </li>
+                        <li>
+                            <span class="catalog-step__number">3</span>
+                            <div><strong>Проверка и решение</strong><small>Сверьте основание и подпишите утверждение.</small></div>
+                        </li>
+                    </ol>
+                </section>
+                <section class="catalog-tour__section">
+                    <h3>Требует внимания</h3>
+                    <ul v-if="attentionStudies.length" class="catalog-attention">
+                        <li v-for="study in attentionStudies" :key="study.id">
+                            <router-link :to="{ name: 'editor', params: { id: study.id } }" @click="tour = false; emit('select', study)">
+                                {{ study.title || 'Без названия' }}
+                            </router-link>
+                            <small>{{ nextStep(study).hint }}</small>
+                        </li>
+                    </ul>
+                    <p v-else class="pulse-empty">
+                        {{ activeStudies.length ? 'Все активные исследования готовы к запуску или уже имеют результат.' : 'Активных исследований пока нет.' }}
+                    </p>
+                </section>
+            </div>
+        </n-modal>
 
         <n-modal :show="!!historyStudy" preset="card" :title="historyStudy ? 'История запусков: ' + historyStudy.title : 'История запусков'"
             style="width:min(760px,95vw)" @update:show="value => { if (!value) historyStudy = undefined; }">
