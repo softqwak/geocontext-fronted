@@ -23,6 +23,7 @@ import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialPreviewModal from './MaterialPreviewModal.vue';
 import MaterialLine from './MaterialLine.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 
 const props = defineProps<{
     api: ResearchApi;
@@ -1207,7 +1208,7 @@ onUnmounted(() => {
                         <small v-if="study.etag">ETag: <code class="identifier">{{ study.etag }}</code></small>
                         <small v-if="study.previous">previous: {{ study.previous.id }}:{{ study.previous.version }}</small>
                         <small v-if="study.derivedFrom">derivedFrom: {{ study.derivedFrom.id }}:{{ study.derivedFrom.version }}</small>
-                        <small v-if="study.editorDid">editorDid: <code class="identifier">{{ study.editorDid }}</code></small>
+                        <small v-if="study.editorDid">Редактор версии: <CopyableId :value="study.editorDid" label="DID редактора" /></small>
                     </div>
                     <n-alert v-if="saveError" type="error" class="save-alert">
                         {{ saveError }}

@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join, extname } from 'node:path';
 import { mixHex, normalizeSettings, onColor, readSettings, settingsDefaults } from '../src/shared/settings.ts';
+import { shortDid, shortIdentifier } from '../src/shared/identity.ts';
 
 const forbidden = /[\u00B7\u2022\u2023\u2026\u2027\u2039\u203A\u2012-\u2014\u00D7\u2190-\u21FF\u2212\u2219\u22C5\u22EE\u22EF\u25A0-\u25FF\u2600-\u26FF\u27F0-\u27FF\u2900-\u297F\u2B00-\u2BFF\u30FB\uFE19\uFF65]/g;
 
@@ -70,6 +71,21 @@ test('Settings normalize values, clamp ranges and migrate old preferences', () =
     const viewOnly = new Map([['geocontext.list.view', 'Таблица']]);
     const fromView = readSettings({ getItem: key => viewOnly.get(key) ?? null, setItem() {}, removeItem() {} });
     assert.equal(fromView.listView, 'table');
+});
+
+test('Agent name stays primary while DIDs are compact and copyable', async () => {
+    const did = 'did:cybercore:' + 'A'.repeat(60) + 'Z'.repeat(10);
+    assert.equal(shortDid(did), 'did:cybercore:AAAAAA...ZZZZZZ');
+    assert.equal(shortDid('did:cybercore:short'), 'did:cybercore:short');
+    assert.equal(shortIdentifier('f'.repeat(64)), 'f'.repeat(12) + '...' + 'f'.repeat(8));
+    assert.equal(shortIdentifier('00000000-0000-0000-0000-000000000001'), '00000000-0000-0000-0000-000000000001');
+    const base = fileURLToPath(new URL('../', import.meta.url));
+    const agents = await readFile(join(base, 'src/features/account/sections/AgentsSection.vue'), 'utf8');
+    assert.match(agents, /<strong>\{\{ agent\.name \}\}<\/strong>/);
+    assert.match(agents, /<CopyableId :value="agent\.did"/);
+    const copy = await readFile(join(base, 'src/shared/CopyableId.vue'), 'utf8');
+    assert.match(copy, /shortIdentifier\(props\.value\)/);
+    assert.match(copy, /writeText\(props\.value\)/);
 });
 
 test('Theme colors are mixed and readable', () => {

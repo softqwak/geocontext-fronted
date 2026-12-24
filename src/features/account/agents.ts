@@ -2,8 +2,8 @@ import { computed, ref } from 'vue';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
 import type { AgentDirectory, AgentRequest, Capabilities, TrustedAgent } from '../../api/contract.ts';
 
-export type ManualAgentDraft = { name: string; url: string; did: string };
-export type AgentRequestDraft = { name: string; did: string };
+export type ManualAgentDraft = { name: string; url: string };
+export type AgentRequestDraft = { name: string };
 
 export type AgentsControllerOptions = {
     onExpired?: () => void;
@@ -11,7 +11,7 @@ export type AgentsControllerOptions = {
 };
 
 export function emptyManualAgent(): ManualAgentDraft {
-    return { name: '', url: '', did: '' };
+    return { name: '', url: '' };
 }
 
 export function hostName(url: string) {
@@ -24,6 +24,7 @@ export function agentsErrorText(caught: unknown) {
         if (caught.code === 'invalid_name') return 'Укажите имя агента длиной до 200 символов.';
         if (caught.code === 'invalid_agent') return 'Укажите HTTPS-адрес агента без пути и параметров.';
         if (caught.code === 'invalid_did') return 'Укажите корректный DID агента did:cybercore:...';
+        if (caught.code === 'did_unresolved') return 'Не удалось автоматически получить DID агента. Проверьте адрес и доступность агента.';
         if (caught.code === 'agent_exists') return 'Агент с таким адресом уже подключён.';
         if (caught.code === 'did_exists') return 'Агент с таким DID уже подключён.';
         if (caught.code === 'limit_reached') return 'Достигнут предел дополнительных агентов.';
@@ -33,7 +34,7 @@ export function agentsErrorText(caught: unknown) {
 }
 
 function sameDraft(first: ManualAgentDraft, second: ManualAgentDraft): boolean {
-    return first.name === second.name && first.url === second.url && first.did === second.did;
+    return first.name === second.name && first.url === second.url;
 }
 
 export function createAgentsController(
@@ -50,12 +51,13 @@ export function createAgentsController(
     const manual = ref<ManualAgentDraft>(emptyManualAgent());
     const showManual = ref(false);
     const canManage = computed(() => capabilities().manageNode);
+    const autoTrust = computed(() => directory.value?.autoTrust ?? false);
 
     function ensureDraft(request: AgentRequest) {
         if (!drafts.value[request.url]) {
             drafts.value = {
                 ...drafts.value,
-                [request.url]: { name: hostName(request.url), did: '' },
+                [request.url]: { name: hostName(request.url) },
             };
         }
     }
@@ -108,7 +110,7 @@ export function createAgentsController(
         const draft = drafts.value[request.url];
         if (!draft) return false;
         return run(
-            () => api.trustAgent({ name: draft.name, url: request.url, did: draft.did }),
+            () => api.trustAgent({ name: draft.name, url: request.url }),
             'Агент добавлен в доверенные. Теперь можно войти через него.',
         );
     }
@@ -123,11 +125,19 @@ export function createAgentsController(
         return run(() => api.removeAgent(agent.url), 'Агент удалён из доверенных.');
     }
 
+    async function setAutoTrust(enabled: boolean): Promise<boolean> {
+        if (!canManage.value) return false;
+        return run(
+            () => api.setAgentAutoTrust(enabled),
+            enabled ? 'Автоматическое доверие новым агентам включено.' : 'Автоматическое доверие новым агентам выключено.',
+        );
+    }
+
     async function addManual(): Promise<boolean> {
         if (!canManage.value) return false;
         const submitted = { ...manual.value };
         const ok = await run(
-            () => api.trustAgent({ name: submitted.name, url: submitted.url, did: submitted.did }),
+            () => api.trustAgent({ name: submitted.name, url: submitted.url }),
             'Агент добавлен в доверенные.',
         );
         if (ok && sameDraft(manual.value, submitted)) manual.value = emptyManualAgent();
@@ -135,7 +145,7 @@ export function createAgentsController(
     }
 
     return {
-        directory, loading, busy, error, notice, drafts, manual, showManual, canManage,
-        load, approve, dismiss, remove, addManual,
+        directory, loading, busy, error, notice, drafts, manual, showManual, canManage, autoTrust,
+        load, approve, dismiss, remove, setAutoTrust, addManual,
     };
 }

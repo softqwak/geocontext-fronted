@@ -2,6 +2,7 @@
 import { onMounted } from 'vue';
 import type { GeoContextApi } from '../../../api/api.ts';
 import type { Capabilities } from '../../../api/contract.ts';
+import CopyableId from '../../../shared/CopyableId.vue';
 import { createAgentsController } from '../agents.ts';
 
 const props = defineProps<{
@@ -15,12 +16,18 @@ const emit = defineEmits<{
 }>();
 
 const {
-    directory, loading, busy, error, notice, drafts, manual, showManual, canManage,
-    load, approve, dismiss, remove, addManual,
+    directory, loading, busy, error, notice, drafts, manual, showManual, canManage, autoTrust,
+    load, approve, dismiss, remove, setAutoTrust, addManual,
 } = createAgentsController(props.api, () => props.capabilities, {
     onExpired: () => emit('expired'),
     onChanged: () => emit('changed'),
 });
+
+async function onAutoTrustChange(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const ok = await setAutoTrust(input.checked);
+    if (!ok) input.checked = autoTrust.value;
+}
 
 onMounted(() => {
     void load();
@@ -33,8 +40,10 @@ onMounted(() => {
             <div>
                 <h2>Агенты</h2>
                 <p class="agents-muted">
-                    Агенты Cybercore, которым разрешён вход в этот кабинет. Новый агент, который попытался войти,
-                    появляется здесь как заявка и отмечается уведомлением в кабинете.
+                    Агенты Cybercore, которым разрешён вход в этот кабинет. DID агента определяется
+                    автоматически по HTTPS-адресу, поэтому подключение и подтверждение заявки выполняются
+                    одной кнопкой. Новый агент, который попытался войти, появляется здесь как заявка
+                    и отмечается уведомлением в кабинете.
                 </p>
             </div>
             <button type="button" class="agents-btn" :disabled="loading || busy" @click="load">
@@ -48,6 +57,28 @@ onMounted(() => {
         <p v-if="loading && !directory" class="agents-muted" role="status">Загружаем список агентов...</p>
 
         <template v-if="directory">
+            <section class="agents-section" aria-labelledby="agent-policy-title">
+                <div class="agents-section-head">
+                    <h3 id="agent-policy-title">Политика доверия</h3>
+                </div>
+                <div class="agents-card">
+                    <label class="agents-toggle">
+                        <input type="checkbox" :checked="autoTrust" :disabled="!canManage || busy"
+                            @change="onAutoTrustChange" />
+                        <span>Автоматически доверять новым агентам</span>
+                    </label>
+                    <p class="agents-muted">
+                        Новый агент, который попытается войти, будет добавлен в доверенные без подтверждения.
+                        DID берётся из публичной кибервизитки агента по его HTTPS-адресу.
+                    </p>
+                    <p v-if="autoTrust" class="agents-warning" role="alert">
+                        Внимание: включённое автодоверие разрешит вход любому агенту Cybercore, открывшему
+                        страницу входа. Такой агент получит только собственное пространство данных и не получит
+                        прав владельца узла.
+                    </p>
+                </div>
+            </section>
+
             <section v-if="directory.requests.length" class="agents-section" aria-labelledby="agent-requests-title">
                 <div class="agents-section-head">
                     <h3 id="agent-requests-title">Заявки на подключение</h3>
@@ -64,13 +95,8 @@ onMounted(() => {
                             <input v-model="drafts[request.url].name" type="text" maxlength="200"
                                 placeholder="Например, Локальный агент" />
                         </label>
-                        <label>
-                            <span>DID агента</span>
-                            <input v-model="drafts[request.url].did" type="text" spellcheck="false"
-                                placeholder="did:cybercore:..." />
-                        </label>
                         <p class="agents-hint">
-                            DID указан в файле <code>.local/credentials.txt</code> или в настройках агента.
+                            DID агента определяется автоматически по его HTTPS-адресу при подтверждении.
                         </p>
                         <div v-if="canManage" class="agents-actions">
                             <button type="button" class="agents-btn primary" :disabled="busy"
@@ -99,7 +125,7 @@ onMounted(() => {
                         </span>
                     </div>
                     <p class="agents-url"><code>{{ agent.url }}</code></p>
-                    <p class="agents-did"><span>DID:</span> <code>{{ agent.did }}</code></p>
+                    <p class="agents-did"><span>DID:</span> <CopyableId :value="agent.did" label="DID агента" /></p>
                     <p v-if="agent.addedAt" class="agents-muted">
                         Добавлен: {{ new Date(agent.addedAt).toLocaleString('ru') }}
                     </p>
@@ -128,10 +154,9 @@ onMounted(() => {
                         <input v-model="manual.url" type="url" spellcheck="false"
                             placeholder="https://agent.example" />
                     </label>
-                    <label>
-                        <span>DID агента</span>
-                        <input v-model="manual.did" type="text" spellcheck="false" placeholder="did:cybercore:..." />
-                    </label>
+                    <p class="agents-hint">
+                        DID агента будет получен автоматически с его HTTPS-адреса.
+                    </p>
                     <div class="agents-actions">
                         <button type="button" class="agents-btn primary" :disabled="busy" @click="addManual">
                             Добавить доверенного агента
@@ -155,14 +180,18 @@ onMounted(() => {
 .agents-card.pending { border-color: color-mix(in srgb, var(--warning-text) 35%, var(--line)); }
 .agents-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .agents-url, .agents-did { margin: 0; overflow-wrap: anywhere; font-size: .92em; }
-.agents-did span { color: var(--muted); }
+.agents-did { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.agents-did > span:first-child { color: var(--muted); }
 .agents-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .agents-badge.warning { color: var(--warning-text); background: var(--warning-bg); }
 .agents-badge.dynamic { color: var(--primary); }
 .agents-form { display: grid; gap: 8px; }
 .agents-form label { display: grid; gap: 4px; font-weight: 600; }
 .agents-form input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.agents-toggle { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.agents-toggle input { width: auto; margin: 0; }
 .agents-hint { margin: 0; color: var(--muted); font-size: .88em; }
+.agents-warning { margin: 0; color: var(--danger); font-size: .9em; }
 .agents-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .agents-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: var(--radius); padding: 5px 10px; min-height: 28px; font: inherit; cursor: pointer; }
 .agents-btn:hover:not(:disabled) { background: var(--hover); color: var(--primary); }

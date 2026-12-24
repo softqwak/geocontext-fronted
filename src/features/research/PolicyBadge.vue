@@ -90,7 +90,7 @@ function toggle(key: string, value: boolean) {
             <dl class="policy-meta">
                 <dt>ID политики</dt><dd><CopyableId :value="policy.id" label="ID политики" /></dd>
                 <dt>Версия политики</dt><dd>{{ policy.version }}</dd>
-                <dt>Автор политики</dt><dd><code class="identifier">{{ policy.authorDid }}</code></dd>
+                <dt>Автор политики</dt><dd><CopyableId :value="policy.authorDid" label="DID автора политики" /></dd>
                 <dt>Происхождение</dt>
                 <dd>{{ originLabels[policy.origin.kind] }}
                     <template v-if="policy.origin.from">

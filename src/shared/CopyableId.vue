@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
+import { shortIdentifier } from './identity.ts';
 import Icon from './Icon.vue';
 
-const props = defineProps<{ value: string; label?: string }>();
+const props = defineProps<{ value: string; label?: string; full?: boolean }>();
+const shown = computed(() => props.full ? props.value : shortIdentifier(props.value));
 const copied = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -40,7 +42,7 @@ onUnmounted(() => clearTimeout(timer));
 
 <template>
     <span class="identifier-wrap">
-        <code class="identifier">{{ value }}</code>
+        <code class="identifier">{{ shown }}</code>
         <button type="button" class="copy-btn" :title="copied ? 'Скопировано' : 'Копировать ' + (label || 'идентификатор')"
             :aria-label="'Копировать ' + (label || 'идентификатор')" @click="copy">
             <Icon :name="copied ? 'check' : 'copy'" :size="12" />

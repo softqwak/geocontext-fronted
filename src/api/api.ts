@@ -44,7 +44,8 @@ export interface GeoContextApi {
     operation(id: string): Promise<Operation>;
     operationLog(): Promise<Operation[]>;
     agents(): Promise<AgentDirectory>;
-    trustAgent(body: { name: string; url: string; did: string }): Promise<AgentDirectory>;
+    trustAgent(body: { name: string; url: string }): Promise<AgentDirectory>;
+    setAgentAutoTrust(enabled: boolean): Promise<AgentDirectory>;
     removeAgent(url: string): Promise<AgentDirectory>;
     dismissAgentRequest(url: string): Promise<AgentDirectory>;
 }
@@ -252,6 +253,9 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
         },
         async trustAgent(body) {
             return readJson(await sendV2('/agents', 'POST', body), isAgentDirectory);
+        },
+        async setAgentAutoTrust(enabled) {
+            return readJson(await sendV2('/agents/settings', 'POST', { autoTrust: enabled }), isAgentDirectory);
         },
         async removeAgent(url) {
             return readJson(await sendV2('/agents/remove', 'POST', { url }), isAgentDirectory);

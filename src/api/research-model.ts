@@ -1,6 +1,9 @@
 // Модель исследования, выровненная по HTTP-контракту API v2
 // (docs/service-foundations.md и docs/service-foundations.openapi.json сервера GeoContext).
 
+import { shortDid } from '../shared/identity.ts';
+export { shortDid };
+
 export type Address = { id: string; version: number };
 export type VersionRef = Address;
 
@@ -549,11 +552,6 @@ export const originLabels: Record<PolicyOriginKind, string> = {
     inherited: 'Унаследована',
     derived: 'Производная от исходного объекта',
 };
-
-export function shortDid(did: string) {
-    if (did.length <= 30) return did;
-    return did.slice(0, 17) + '...' + did.slice(-8);
-}
 
 export function agentFromDid(did: string, name?: string): AgentRef {
     return { did, name: name || shortDid(did) };

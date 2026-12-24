@@ -117,7 +117,15 @@ input[type=color] { width: 34px; height: var(--unit, 26px); padding: 2px; border
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-.agent-menu { color: var(--muted); max-width: 220px; }
+.agent-menu { color: var(--text); max-width: 240px; }
+.menubar .agent-menu {
+    gap: 6px; padding-inline: 10px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--surface); font-weight: 600;
+}
+.menubar .agent-menu:hover:not(:disabled) {
+    color: var(--primary); background: var(--primary-soft); border-color: var(--primary-soft-strong);
+}
+.menubar .agent-menu .icon { color: var(--primary); }
 .agent-menu .agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .demo { margin: 0 6px; color: var(--warning-text); background: var(--warning-bg); padding: 1px 6px; border-radius: 999px; font-size: .86em; font-weight: 600; }
 .quick { padding-block: 4px; gap: 3px; overflow-x: auto; scrollbar-width: thin; }

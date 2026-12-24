@@ -57,9 +57,13 @@ export function createDemoApi(
             return [];
         },
         async agents() {
-            return { items: [], requests: [] };
+            return { items: [], requests: [], autoTrust: false };
         },
         async trustAgent() {
+            await requireOwner();
+            throw new ApiError(503, 'not_connected');
+        },
+        async setAgentAutoTrust() {
             await requireOwner();
             throw new ApiError(503, 'not_connected');
         },
@@ -69,7 +73,7 @@ export function createDemoApi(
         },
         async dismissAgentRequest() {
             await requireOwner();
-            return { items: [], requests: [] };
+            return { items: [], requests: [], autoTrust: false };
         },
         async signIn() {
             storage.setItem(sessionKey, String(now() + 60 * 60 * 1000));

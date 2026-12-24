@@ -83,7 +83,7 @@ onUnmounted(() => window.removeEventListener('keydown', keys));
         </template>
         <small v-if="demo" class="demo">Демо</small>
         <n-dropdown trigger="click" :options="agentOptions" @select="chooseAgent">
-            <button type="button" class="agent-menu" title="Меню агента"
+            <button type="button" class="agent-menu" :title="'Агент: ' + agent + '. Меню агента'"
                 :aria-label="'Меню агента: ' + agent" aria-haspopup="menu">
                 <Icon name="user" :size="15" />
                 <span class="agent-name">{{ agent }}</span>

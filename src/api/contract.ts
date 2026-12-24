@@ -35,6 +35,7 @@ export type AgentRequest = {
 export type AgentDirectory = {
     items: TrustedAgent[];
     requests: AgentRequest[];
+    autoTrust: boolean;
 };
 
 function validAgentUrl(value: unknown) {
@@ -67,6 +68,7 @@ export function isAgentRequest(value: unknown): value is AgentRequest {
 export function isAgentDirectory(value: unknown): value is AgentDirectory {
     return isRecord(value) && Array.isArray(value.items) && value.items.every(isTrustedAgent)
         && Array.isArray(value.requests) && value.requests.every(isAgentRequest)
+        && typeof value.autoTrust === 'boolean'
         && !hasSecretField(value);
 }
 

@@ -432,6 +432,8 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
     const request = async (url, init) => {
         calls.push({ url, init });
         const method = init.method;
+        if (url === '/api/v1/session') return Response.json({ agent: { id: 'did:cybercore:alice', name: 'Алиса' } });
+        if (url === '/api/v2/agents') return Response.json({ items: [{ did: 'did:cybercore:bob', name: 'Борис' }] });
         if (url === '/api/v2/research?scope=accessible&limit=100') return Response.json({ items: [researchRaw], nextCursor: null });
         if (url === `/api/v2/research/${researchId}/1` && method === 'GET') return Response.json(researchRaw, { headers: { ETag: '"research-etag"' } });
         if (url === `/api/v2/questions/${questionId}/1` && method === 'GET') return Response.json(questionRaw, { headers: { ETag: '"question-etag"' } });
@@ -469,6 +471,7 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
     assert.equal(list[0].policy.permissions.supplement, true);
     assert.equal(list[0].policy.origin.kind, 'author_default');
     assert.equal(list[0].authors[0].did, 'did:cybercore:alice');
+    assert.equal(list[0].authors[0].name, 'Алиса');
 
     const snapshot = await api.get(researchId);
     assert.equal(snapshot.etag, '"research-etag"');
@@ -492,6 +495,7 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
     const counterparties = await api.counterparties();
     assert.equal(counterparties.length, 1);
     assert.equal(counterparties[0].agent.did, 'did:cybercore:bob');
+    assert.equal(counterparties[0].agent.name, 'Борис');
     assert.equal(counterparties[0].materials.length, 1);
     assert.equal(counterparties[0].questions.length, 1);
 
@@ -561,6 +565,7 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
 
     const agent = await api.currentAgent();
     assert.equal(agent.did, 'did:cybercore:alice');
+    assert.equal(agent.name, 'Алиса');
 });
 
 test('HTTP v2 adapter maps statements, freshness and acceptance requests', async () => {

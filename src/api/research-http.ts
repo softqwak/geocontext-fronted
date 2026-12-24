@@ -249,12 +249,50 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     const templateTitles = new Map<string, string>();
     const agentNames = new Map<string, string>();
     let meCache: AgentRef | undefined;
+    let namesLoaded: Promise<void> | undefined;
 
     function agentName(did: string) {
         return agentNames.get(did) || shortDid(did);
     }
     function agent(did: string): AgentRef {
         return { did, name: agentName(did) };
+    }
+    async function readAgentNames() {
+        try {
+            const response = await send('/api/v1/session', 'GET', undefined, {}, true);
+            if (response.ok) {
+                const data = await response.json().catch(() => undefined) as Raw;
+                const current = isRecord(data) && isRecord(data.agent) ? data.agent : undefined;
+                if (current && typeof current.id === 'string' && typeof current.name === 'string' && current.name.trim()) {
+                    agentNames.set(current.id, current.name);
+                }
+            }
+        } catch {
+            // Имя текущего агента не обязательно для чтения объектов.
+        }
+        try {
+            const response = await send('/agents');
+            if (response.ok) {
+                const data = await response.json().catch(() => undefined) as Raw;
+                const items = isRecord(data) && Array.isArray(data.items) ? data.items : [];
+                for (const item of items) {
+                    if (isRecord(item) && typeof item.did === 'string'
+                        && typeof item.name === 'string' && item.name.trim()) {
+                        agentNames.set(item.did, item.name);
+                    }
+                }
+            }
+        } catch {
+            // Справочник имён доступен только владельцу; остальным достаточно короткого DID.
+        }
+    }
+    function ensureAgentNames() {
+        namesLoaded ??= readAgentNames();
+        return namesLoaded;
+    }
+    function refreshAgentNames() {
+        namesLoaded = undefined;
+        return ensureAgentNames();
     }
     function mapAuthors(raw: Raw): Author[] {
         const list = Array.isArray(raw.authors) ? raw.authors : [];
@@ -309,6 +347,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     }
 
     async function json<T = Raw>(path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}, fullUrl = false): Promise<{ data: T; etag?: string }> {
+        if (!fullUrl && path !== '/agents' && !path.startsWith('/agents/')) await ensureAgentNames();
         const response = await send(path, method, body, headers, fullUrl);
         if (!response.ok) throw await problem(response);
         if (response.status === 204) return { data: undefined as T, etag: response.headers.get('etag') ?? undefined };
@@ -1078,6 +1117,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             if (meCache) return meCache;
             const { data } = await json<Raw>('/api/auth/me', 'GET', undefined, {}, true);
             const did = String(data.subject ?? '');
+            const explicit = typeof data.name === 'string' ? data.name.trim() : '';
+            if (explicit) agentNames.set(did, explicit);
+            else await refreshAgentNames();
             meCache = { did, name: agentName(did) };
             return meCache;
         },

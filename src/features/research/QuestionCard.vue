@@ -9,6 +9,7 @@ import {
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialLine from './MaterialLine.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -184,11 +185,11 @@ function policyOriginText() {
                 Производный от вопроса {{ question.derivedFrom.id }}:{{ question.derivedFrom.version }}
             </small>
             <small v-if="question.origin" class="question-environment">
-                Из окружения: {{ question.origin.agent.name || question.origin.agent.did }},
+                Из окружения: {{ agentOf(question.origin.agent).name }},
                 вопрос {{ question.origin.sourceQuestionId }}, версия {{ question.origin.sourceVersion }}
             </small>
             <small v-if="question.editorDid && question.editorDid !== currentAgent.did" class="question-origin">
-                editorDid: <code class="identifier">{{ question.editorDid }}</code>
+                Редактор версии: <CopyableId :value="question.editorDid" label="DID редактора" />
             </small>
 
             <div class="question-materials">

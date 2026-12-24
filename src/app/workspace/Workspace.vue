@@ -699,7 +699,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                         <Account v-else-if="t.kind === 'account'"
                             :ref="el => { if (el) accounts.set(t.uid, el as unknown as LeaveGuard); else accounts.delete(t.uid) }"
                             :api="api" :capabilities="capabilities"
-                            :demo="demo" :active="isTabVisible(t)" @expired="emit('expired')"
+                            :demo="demo" :agent="agent" :active="isTabVisible(t)" @expired="emit('expired')"
                             @material="findMaterial" @research="openAccountResearch" />
                         <ResearchMapPage v-else-if="t.kind === 'map'" :api="researchApi" :id="t.id"
                             @expired="emit('expired')" />

@@ -13,6 +13,7 @@ import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialPreviewModal from './MaterialPreviewModal.vue';
 import MaterialLine from './MaterialLine.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -365,7 +366,7 @@ defineExpose({ refresh: reload, library, counterparties });
                             <strong>{{ item.agent.name }}</strong>
                             <small>{{ item.relation }}</small>
                         </div>
-                        <code class="identifier counterparty-did">{{ item.agent.did }}</code>
+                        <div class="counterparty-did"><CopyableId :value="item.agent.did" label="DID контрагента" /></div>
                     </header>
                     <template v-if="item.materials.length">
                         <h3>Материалы</h3>
@@ -512,7 +513,7 @@ defineExpose({ refresh: reload, library, counterparties });
                         </label>
                     </div>
                     <p class="policy-note">Перед подписью матрицу можно изменить. После подтверждения текущий агент подписывает материал, и политика фиксируется (fixed=true).</p>
-                    <p v-if="agent" class="policy-note">Подпись: <AuthorChip :agent="agent" compact /> {{ agent.name }}, {{ agent.did }}</p>
+                    <p v-if="agent" class="policy-note">Подпись: <AuthorChip :agent="agent" compact /></p>
                 </div>
                 <p v-if="uploadError" class="palette-error" role="alert">{{ uploadError }}</p>
                 <div class="actions">

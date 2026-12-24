@@ -31,7 +31,7 @@ const roleLabel = computed(() => {
     <n-popover trigger="click" placement="bottom-start" :show-arrow="false" raw>
         <template #trigger>
             <button type="button" class="author-chip" :class="{ compact, 'author-chip--plain': !signature }"
-                :aria-label="'Автор ' + displayName + ', открыть карточку подписи'" :title="'DID: ' + agent.did">
+                :aria-label="'Автор ' + displayName + ', открыть карточку подписи'" :title="displayName">
                 <span class="author-chip__name">{{ prefix ? prefix + ': ' : '' }}{{ displayName }}</span>
                 <Icon v-if="signature && signature.verified" name="circle-check" :size="13" label="Подпись проверена" />
                 <Icon v-else-if="signature" name="circle-alert" :size="13" label="Подпись не проверена" />
@@ -49,9 +49,9 @@ const roleLabel = computed(() => {
                     <dd><span class="status-pill" :class="signature.verified ? 'success' : 'error'">{{ signature.verified ? 'Подпись проверена' : 'Подпись недействительна' }}</span></dd>
                     <dt>Схема</dt><dd>{{ signatureSchemeLabels[signature.scheme] }}</dd>
                     <dt>Алгоритм</dt><dd><code class="identifier">{{ signature.algorithm }}</code></dd>
-                    <dt>Key ID</dt><dd><code class="identifier">{{ signature.keyId }}</code></dd>
-                    <dt>Payload hash</dt><dd><code class="identifier">{{ signature.payloadHash }}</code></dd>
-                    <dt>Подпись</dt><dd><code class="identifier">{{ signature.signature }}</code></dd>
+                    <dt>Key ID</dt><dd><CopyableId v-if="signature.keyId" :value="signature.keyId" label="Key ID" /><span v-else>нет</span></dd>
+                    <dt>Payload hash</dt><dd><CopyableId v-if="signature.payloadHash" :value="signature.payloadHash" label="Payload hash" /><span v-else>нет</span></dd>
+                    <dt>Подпись</dt><dd><CopyableId v-if="signature.signature" :value="signature.signature" label="Подпись" /><span v-else>нет</span></dd>
                 </template>
                 <template v-else>
                     <dt>Роль</dt><dd>{{ roleLabel || 'Автор' }}</dd>

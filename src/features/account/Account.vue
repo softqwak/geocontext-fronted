@@ -10,7 +10,8 @@ const props = withDefaults(defineProps<{
     capabilities: Capabilities;
     demo: boolean;
     active?: boolean;
-}>(), { active: true });
+    agent?: string;
+}>(), { active: true, agent: '' });
 
 const emit = defineEmits<{
     expired: [];
@@ -132,8 +133,8 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
     <div class="account">
         <header class="account-header">
             <div>
-                <h1>Личный кабинет</h1>
-                <p class="meta">Личная статистика текущего агента и разделы состояния узла.</p>
+                <h1>Личный кабинет{{ agent ? ': ' + agent : '' }}</h1>
+                <p class="meta">Личная статистика {{ agent ? 'агента «' + agent + '»' : 'текущего агента' }} и разделы состояния узла.</p>
             </div>
             <span v-if="demo" class="demo">Демо</span>
         </header>

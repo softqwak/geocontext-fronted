@@ -132,7 +132,7 @@ watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) 
                     <dt>Версия</dt><dd>{{ item.version }}</dd>
                     <dt>Статус</dt><dd>{{ item.status }}</dd>
                     <dt>ETag</dt><dd><code class="identifier">{{ item.etag ?? 'нет' }}</code></dd>
-                    <dt>editorDid</dt><dd><code class="identifier">{{ item.editorDid ?? 'нет' }}</code></dd>
+                    <dt>Редактор версии</dt><dd><CopyableId v-if="item.editorDid" :value="item.editorDid" label="DID редактора" /><span v-else>нет</span></dd>
                     <dt>previous</dt><dd>{{ item.previous ? item.previous.id + ':' + item.previous.version : 'нет' }}</dd>
                     <dt>derivedFrom</dt><dd>{{ item.derivedFrom ? item.derivedFrom.id + ':' + item.derivedFrom.version : 'нет' }}</dd>
                     <dt>Происхождение</dt><dd>{{ item.origin.kind }}<template v-if="item.origin.source">: {{ item.origin.source.title }} ({{ item.origin.source.id }}, версия {{ item.origin.source.version }})</template></dd>
@@ -143,7 +143,7 @@ watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) 
                     <template v-if="item.latestSuccessfulRunId">
                         <dt>Последний успешный запуск</dt><dd><CopyableId :value="item.latestSuccessfulRunId" label="ID успешного запуска" /></dd>
                     </template>
-                    <dt>Владелец DID</dt><dd><code class="identifier">{{ item.owner.did }}</code></dd>
+                    <dt>DID владельца</dt><dd><CopyableId :value="item.owner.did" label="DID владельца" /></dd>
                 </dl>
             </details>
             <details v-if="item.extraSchema?.length">
