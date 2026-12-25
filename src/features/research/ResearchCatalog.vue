@@ -136,7 +136,7 @@ function canEdit(study: ResearchStudy) {
     return props.editable(study.id) && (study.status === 'draft' || canSupplement(study));
 }
 function menu(study: ResearchStudy) {
-    const lockedReason = !props.editable(study.id) ? 'В другой вкладке есть несохранённые правки' : '';
+    const lockedReason = !props.editable(study.id) ? 'В исследовании есть несохранённые правки' : '';
     const editReason = lockedReason || (study.status !== 'draft' && !canSupplement(study) ? 'Политика запрещает дополнять исследование' : '');
     const deleteReason = !study.owned ? 'Доступно владельцу исследования'
         : study.status !== 'draft' ? 'Подписанное исследование нельзя удалить в API v2' : lockedReason;

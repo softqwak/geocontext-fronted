@@ -7,14 +7,14 @@ import Actions from '../../shared/Actions.vue';
 const props = defineProps<{ api: GeoContextApi; source: VersionRef; label: string; attached?: boolean; level?: 1 | 2 | 3 }>();
 const emit = defineEmits<{ open: [key: VersionRef]; inspect: [key: VersionRef]; exclude: []; search: [key: VersionRef];
     version: [key: VersionRef]; error: [] }>();
-const options = ['Открыть в новой вкладке', 'Свойства и связи', 'Выбрать версию', 'Найти в библиотеке', 'Скачать оригинал'];
+const options = ['Открыть', 'Свойства и связи', 'Выбрать версию', 'Найти в библиотеке', 'Скачать оригинал'];
 const menu = ref<InstanceType<typeof Actions>>();
 const versions = shallowRef<Material[]>([]);
 async function choose(cmd: string) {
     const key = props.source;
     try {
         switch (cmd) {
-            case 'Открыть в новой вкладке': return emit('open', key);
+            case 'Открыть': return emit('open', key);
             case 'Свойства и связи': return emit('inspect', key);
             case 'Найти в библиотеке': return emit('search', key);
             case 'Исключить': return emit('exclude');

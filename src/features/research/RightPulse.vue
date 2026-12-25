@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import type {
     AgentRef, DivergenceView, ReadinessIssue, ResearchReport, ResearchRun, ResearchStudy, StartRunOptions,
 } from '../../api/research-model.ts';
@@ -9,7 +9,6 @@ import {
 } from '../../api/research-model.ts';
 import { dateLabel } from '../../api/contract.ts';
 import AuthorChip from './AuthorChip.vue';
-import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -20,8 +19,6 @@ const props = defineProps<{
     activeRun?: ResearchRun;
     lastReport?: ResearchReport;
     lastSuccessfulRun?: ResearchRun;
-    mapLayers: MapLayer[];
-    mapActiveIds: string[];
     divergence?: DivergenceView | null;
     serverIssues?: ReadinessIssue[];
     saving: boolean;
@@ -32,19 +29,10 @@ const emit = defineEmits<{
     retry: [];
     'open-report': [runId: string];
     'jump-issue': [issue: ReadinessIssue];
-    'expand-map': [];
     blocked: [reason: string];
 }>();
 
 const simulateFailure = ref(false);
-const mapExpanded = ref(props.mapLayers.length > 0);
-
-watch(() => props.mapLayers.length, length => {
-    if (length > 0) mapExpanded.value = true;
-});
-watch(() => props.mapActiveIds.length, length => {
-    if (length > 0) mapExpanded.value = true;
-});
 
 const blockedReason = computed(() => launchBlockReason(props.study));
 const issues = computed<ReadinessIssue[]>(() => {
@@ -56,7 +44,6 @@ const issues = computed<ReadinessIssue[]>(() => {
 const busy = computed(() => props.starting || unfinishedRun(props.activeRun));
 const canStart = computed(() => !blockedReason.value && issues.value.length === 0 && !busy.value && !props.saving);
 const materialsCount = computed(() => props.study.questions.reduce((sum, question) => sum + question.materials.length, 0));
-const mapHint = 'Добавьте GeoJSON к вопросу, чтобы увидеть слой на карте';
 const latestRun = computed(() => props.history[0]);
 const activeProgress = computed(() => {
     const run = props.activeRun;
@@ -82,7 +69,7 @@ function jump(issue: ReadinessIssue) {
 </script>
 
 <template>
-    <aside class="research-pulse" aria-label="Правый пульт исследования">
+    <aside class="research-pulse" aria-label="Запуск исследования">
         <section class="pulse-section pulse-launch" aria-labelledby="pulse-launch-title">
             <h2 id="pulse-launch-title">Запуск</h2>
             <div class="executor-line">
@@ -143,25 +130,6 @@ function jump(issue: ReadinessIssue) {
                     {{ starting || saving ? 'Подготовка...' : 'Запустить исследование' }}
                 </button>
             </template>
-        </section>
-
-        <section class="pulse-section pulse-map" aria-labelledby="pulse-map-title">
-            <div class="pulse-section__head">
-                <button type="button" class="section-toggle" :aria-expanded="mapExpanded"
-                    @click="mapExpanded = !mapExpanded">
-                    <Icon :name="mapExpanded ? 'chevron-down' : 'chevron-right'" :size="14" />
-                    <h2 id="pulse-map-title">Карта</h2>
-                    <span class="count">{{ mapLayers.length }}</span>
-                </button>
-                <button v-if="mapLayers.length" type="button" class="small-btn"
-                    @click="emit('expand-map')">Развернуть</button>
-            </div>
-            <template v-if="mapExpanded">
-                <GeoMapView v-if="mapLayers.length" :layers="mapLayers" :active-ids="mapActiveIds"
-                    mode="compact" />
-                <p v-else class="pulse-empty">{{ mapHint }}</p>
-            </template>
-            <p v-else-if="!mapLayers.length" class="pulse-empty">{{ mapHint }}</p>
         </section>
 
         <section class="pulse-section pulse-result" aria-labelledby="pulse-result-title">

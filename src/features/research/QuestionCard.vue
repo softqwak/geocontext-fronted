@@ -124,6 +124,7 @@ function policyOriginText() {
             </span>
             <strong class="question-number">Вопрос {{ number }}</strong>
             <span class="question-version">v{{ versionLabel(question.version) }}</span>
+            <span v-if="collapsed" class="question-collapsed-text">{{ question.text || 'Текст вопроса не заполнен' }}</span>
             <button type="button" class="icon-btn" :aria-expanded="!collapsed"
                 :aria-label="collapsed ? 'Развернуть вопрос ' + number : 'Свернуть вопрос ' + number"
                 :title="collapsed ? 'Развернуть' : 'Свернуть'"

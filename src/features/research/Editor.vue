@@ -12,8 +12,6 @@ import {
     type ResearchStudy, type StartRunOptions, type Statement, type StatementContext,
     type StudySnapshot,
 } from '../../api/research-model.ts';
-import { parseGeo, type Shape } from '../map/geo.ts';
-import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
 import { createResearchDraft } from './editor-draft.ts';
 import Icon from '../../shared/Icon.vue';
 import QuestionCard from './QuestionCard.vue';
@@ -23,6 +21,11 @@ import RunsTab from './RunsTab.vue';
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialLine from './MaterialLine.vue';
+import ResearchMapPanel from './ResearchMapPanel.vue';
+
+import { useEditorGeo } from './useEditorGeo.ts';
+import { useEditorQuestions } from './useEditorQuestions.ts';
+import { useEditorRuns } from './useEditorRuns.ts';
 
 const router = useRouter();
 const props = defineProps<{
@@ -47,21 +50,15 @@ const loadError = ref('');
 const agent = ref<AgentRef>();
 const selectedQuestionId = ref<string>();
 const collapsed = ref<Record<string, boolean>>({});
-const tab = ref<'setup' | 'runs'>('setup');
-const paletteOpen = ref(false);
-const pulseOpen = ref(false);
-const mapModalOpen = ref(false);
+type EditorTab = 'questions' | 'materials' | 'launch' | 'map' | 'runs';
+const tab = ref<EditorTab>('questions');
+function openTab(next: EditorTab) {
+    tab.value = next;
+}
 const notice = ref('');
 const noticeError = ref(false);
 const actionBusy = ref(false);
-const starting = ref(false);
-
-const history = ref<ResearchRun[]>([]);
-const reports = ref<ResearchReport[]>([]);
 const divergence = ref<DivergenceView | null>(null);
-const runsLoading = ref(false);
-const runsError = ref('');
-const activeRun = ref<ResearchRun>();
 
 const draft = createResearchDraft(props.api, {
     onExpired: () => emit('expired'),
@@ -77,27 +74,75 @@ const {
     study, etag, dirty, saving, saveError, conflict, serverIssues,
     markChanged, save: saveDocument, discard: discardDocument, applySnapshot: applyDraftSnapshot,
 } = draft;
-
-const deleteTarget = ref<{ id: string; text: string; signed: boolean; materialCount: number }>();
-
 const titleInput = ref<HTMLInputElement>();
 const addQuestionButton = ref<HTMLButtonElement>();
 const questionListRef = ref<HTMLElement>();
 
-const dropIndex = ref<number | null>(null);
-const dropOnQuestion = ref<{ id: string; state: 'allowed' | 'forbidden' } | null>(null);
-const dropReason = ref('');
+const {
+    history, reports, runsLoading, runsError, activeRun, starting,
+    loadRuns, startRun, retryActiveRun, dispose: disposeRuns,
+} = useEditorRuns({
+    api: props.api,
+    studyId: () => props.id,
+    study,
+    dirty,
+    saveError,
+    serverIssues,
+    divergence,
+    isDisposed: () => disposed,
+    getLoadNumber: () => loadNumber,
+    onExpired: () => emit('expired'),
+    onRefresh: () => emit('refresh'),
+    onEvent: (text, error) => emit('event', text, error),
+    showNotice,
+    messageFor,
+});
 
-const geoCache = ref<Record<string, Shape[]>>({});
-const geoPending = new Set<string>();
-const hoverHighlight = ref<{ materials: MaterialVersion[]; questionId?: string } | null>(null);
-const pinnedMaterialKeys = ref<string[]>([]);
+const {
+    hoverHighlight, pinnedMaterialKeys, mapLayers, activeMapIds, geoKey, ensureGeo,
+} = useEditorGeo({
+    api: props.api,
+    study,
+    isDisposed: () => disposed,
+    onExpired: () => emit('expired'),
+    showNotice,
+});
+
+const {
+    deleteTarget, dropIndex, dropOnQuestion, dropReason,
+    toggleAllCollapsed, toggleQuestion, updateQuestionText, updateQuestionPolicy, focusQuestion,
+    addQuestion, confirmDelete, removeMaterial, removeStatementContext, updateMaterial, addMaterialToQuestion,
+    showOnMap, onQuestionHover, onCardDragOver, onCardDrop, onCardDragLeave, onQuestionDragStart,
+    onListDragOver, onListDrop, onListDragLeave, onQuestionMenu,
+    onPaletteAddMaterial, onPaletteAddQuestion, onPaletteAddStatement, onPaletteHighlight,
+} = useEditorQuestions({
+    api: props.api,
+    study,
+    etag,
+    dirty,
+    saveError,
+    actionBusy,
+    agent,
+    selectedQuestionId,
+    collapsed,
+    openTab,
+    hoverHighlight,
+    pinnedMaterialKeys,
+    questionListRef,
+    addQuestionButton,
+    ensureGeo,
+    geoKey,
+    markChanged,
+    showNotice,
+    messageFor,
+    applySnapshot,
+    onExpired: () => emit('expired'),
+    onRefresh: () => emit('refresh'),
+});
 
 let loadNumber = 0;
 let noticeTimer: ReturnType<typeof setTimeout>;
 let disposed = false;
-let pollTimer: ReturnType<typeof setTimeout>;
-let pollToken = 0;
 
 const status = computed(() => {
     if (loading.value) return 'Загрузка...';
@@ -113,6 +158,7 @@ const selectedQuestionNumber = computed(() => {
     const index = study.value?.questions.findIndex(question => question.id === selectedQuestionId.value) ?? -1;
     return index >= 0 ? index + 1 : undefined;
 });
+const materialsCount = computed(() => study.value?.questions.reduce((sum, question) => sum + question.materials.length, 0) ?? 0);
 const allCollapsed = computed(() => !!study.value && study.value.questions.length > 0
     && study.value.questions.every(question => collapsed.value[question.id]));
 const lastSuccessfulRun = computed(() => history.value.find(run => run.state === 'succeeded'));
@@ -133,94 +179,6 @@ const canRun = computed(() => !!study.value && !launchBlockReason(study.value)
     && !unfinishedRun(activeRun.value));
 const editorEditable = computed(() => !!study.value && !loading.value && !loadError.value && !saving.value && !conflict.value);
 const locked = computed(() => loading.value || saving.value || !!loadError.value || conflict.value);
-const narrowReadiness = computed(() => {
-    if (!study.value) return '';
-    const blocked = launchBlockReason(study.value);
-    if (blocked) return blocked;
-    const issues = allReadinessIssues.value;
-    return issues.length ? 'Не готово: ' + issues.length : 'Готово к запуску';
-});
-
-const geoMaterials = computed(() => {
-    const map = new Map<string, MaterialVersion>();
-    for (const question of study.value?.questions ?? []) {
-        for (const material of question.materials) {
-            if (material.kind === 'geojson') map.set(material.id + ':' + material.version, material);
-        }
-    }
-    return [...map.values()];
-});
-const geoSignature = computed(() => geoMaterials.value.map(material => material.id + ':' + material.version).join('|'));
-const mapLayers = computed<MapLayer[]>(() => {
-    const layers: MapLayer[] = [];
-    const included = new Set<string>();
-    const questions = study.value?.questions ?? [];
-    for (let index = 0; index < questions.length; index++) {
-        const question = questions[index];
-        for (const material of question.materials) {
-            if (material.kind !== 'geojson') continue;
-            const key = material.id + ':' + material.version;
-            included.add(key);
-            layers.push({
-                id: 'q:' + question.id + ':m:' + key,
-                title: material.name,
-                shapes: geoCache.value[key] ?? [],
-                questionId: question.id,
-                questionNumber: index + 1,
-                materialKey: key,
-            });
-        }
-    }
-    for (const material of hoverHighlight.value?.materials ?? []) {
-        if (material.kind !== 'geojson') continue;
-        const key = material.id + ':' + material.version;
-        if (included.has(key)) continue;
-        included.add(key);
-        layers.push({
-            id: 'hover:m:' + key,
-            title: material.name,
-            shapes: geoCache.value[key] ?? [],
-            materialKey: key,
-        });
-    }
-    return layers;
-});
-const activeMapIds = computed(() => {
-    const keys = hoverHighlight.value
-        ? hoverHighlight.value.materials.filter(material => material.kind === 'geojson').map(material => material.id + ':' + material.version)
-        : pinnedMaterialKeys.value;
-    if (!keys.length) return [];
-    const set = new Set(keys);
-    return mapLayers.value.filter(layer => layer.materialKey && set.has(layer.materialKey)).map(layer => layer.id);
-});
-
-watch(geoSignature, () => {
-    for (const material of geoMaterials.value) void ensureGeo(material);
-}, { immediate: true });
-
-function geoKey(material: MaterialVersion) {
-    return material.id + ':' + material.version;
-}
-async function ensureGeo(material: MaterialVersion) {
-    if (material.kind !== 'geojson') return;
-    const key = geoKey(material);
-    if (key in geoCache.value || geoPending.has(key)) return;
-    geoPending.add(key);
-    try {
-        const content = await props.api.materialContent({ id: material.id, version: material.version });
-        const raw = content.geoJson !== null && content.geoJson !== undefined
-            ? (typeof content.geoJson === 'string' ? content.geoJson : JSON.stringify(content.geoJson))
-            : content.text;
-        const parsed = raw ? parseGeo(raw) : { shapes: [] };
-        geoCache.value = { ...geoCache.value, [key]: parsed.shapes };
-    } catch (e) {
-        geoCache.value = { ...geoCache.value, [key]: [] };
-        if (e instanceof ApiError && e.status === 401) emit('expired');
-        else if (!disposed) showNotice('Не удалось прочитать геослой ' + material.name, false);
-    } finally {
-        geoPending.delete(key);
-    }
-}
 
 function showNotice(text: string, error = false) {
     notice.value = text;
@@ -254,8 +212,7 @@ function applySnapshot(snapshot: StudySnapshot) {
 
 async function load(showRefresh = true) {
     const seq = ++loadNumber;
-    clearTimeout(pollTimer);
-    pollToken++;
+    disposeRuns();
     loading.value = true;
     loadError.value = '';
     draft.beginLoad();
@@ -268,7 +225,7 @@ async function load(showRefresh = true) {
         if (seq !== loadNumber || disposed) return;
         applyDraftSnapshot(saved);
         agent.value = me;
-        collapsed.value = {};
+        collapsed.value = Object.fromEntries(saved.data.questions.map(question => [question.id, true]));
         selectedQuestionId.value = study.value?.questions[0]?.id;
         await loadRuns(seq);
         if (seq !== loadNumber || disposed) return;
@@ -283,37 +240,6 @@ async function load(showRefresh = true) {
         if (seq === loadNumber) loading.value = false;
     }
 }
-
-async function loadRuns(seq?: number) {
-    if (!props.id) return;
-    runsLoading.value = true;
-    runsError.value = '';
-    try {
-        const [list, reportList, divergenceResult] = await Promise.all([
-            props.api.runs(String(props.id)),
-            props.api.reportsFor(String(props.id)).catch(() => [] as ResearchReport[]),
-            props.api.divergence(String(props.id)).catch(() => null),
-        ]);
-        if ((seq !== undefined && seq !== loadNumber) || disposed) return;
-        history.value = list;
-        reports.value = reportList;
-        divergence.value = divergenceResult;
-        const unfinished = list.find(run => unfinishedRun(run));
-        if (unfinished) {
-            activeRun.value = unfinished;
-            schedulePoll(unfinished);
-        } else if (activeRun.value && !list.some(run => run.id === activeRun.value?.id)) {
-            activeRun.value = undefined;
-        }
-    } catch (error) {
-        if ((seq !== undefined && seq !== loadNumber) || disposed) return;
-        if (error instanceof ApiError && error.status === 401) emit('expired');
-        else runsError.value = messageFor(error, 'Не удалось получить историю запусков.');
-    } finally {
-        if (seq === undefined || seq === loadNumber) runsLoading.value = false;
-    }
-}
-
 function saveNow(): Promise<boolean> {
     return saveDocument();
 }
@@ -400,543 +326,9 @@ function extraValue(field: ExtraField) {
     return study.value?.extraFields?.[field.id] ?? (field.kind === 'boolean' ? false : '');
 }
 
-function togglePalette() {
-    paletteOpen.value = !paletteOpen.value;
-    if (paletteOpen.value) pulseOpen.value = false;
-}
-function togglePulse() {
-    pulseOpen.value = !pulseOpen.value;
-    if (pulseOpen.value) paletteOpen.value = false;
-}
-function toggleAllCollapsed() {
-    if (!study.value) return;
-    const target = !allCollapsed.value;
-    collapsed.value = Object.fromEntries(study.value.questions.map(question => [question.id, target]));
-}
-function toggleQuestion(id: string) {
-    collapsed.value = { ...collapsed.value, [id]: !collapsed.value[id] };
-}
-
-function updateQuestionText(question: ResearchQuestion, value: string) {
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'edit'), true);
-        return;
-    }
-    const target = study.value?.questions.find(item => item.id === question.id);
-    if (!target) return;
-    target.text = value;
-    changed();
-}
-function updateQuestionPolicy(question: ResearchQuestion, policy: Policy) {
-    if (question.status !== 'draft') return;
-    const target = study.value?.questions.find(item => item.id === question.id);
-    if (!target) return;
-    target.policy = clonePolicy(policy);
-    target.policy.origin = { kind: 'author_explicit', from: { id: study.value!.id, version: study.value!.version } };
-    target.policy.fixed = false;
-    target.policy.fixedAt = null;
-    changed();
-}
-
-async function focusQuestion(id: string, preferText = true) {
-    await nextTick();
-    const root = document.querySelector<HTMLElement>('[data-question-id="' + id + '"]');
-    if (!root) return;
-    root.scrollIntoView({ block: 'nearest' });
-    const textarea = preferText ? root.querySelector<HTMLTextAreaElement>('textarea') : undefined;
-    const target = textarea ?? root.querySelector<HTMLElement>('.question-readonly-text, button');
-    target?.focus();
-}
-
-function newDraftQuestionPolicy() {
-    const current = study.value!;
-    const owner = agent.value ?? current.owner;
-    return {
-        id: 'pol-' + crypto.randomUUID(),
-        version: 1,
-        permissions: { ...current.policy.permissions },
-        authorDid: owner.did,
-        origin: { kind: 'inherited' as const, from: { id: current.id, version: current.version } },
-        fixed: false,
-        fixedAt: null,
-    };
-}
-
-async function addQuestion(index?: number) {
-    if (!study.value) return;
-    if (!studyEditable(study.value)) {
-        showNotice(policyExplanation(study.value, 'edit'), true);
-        return;
-    }
-    if (study.value.questions.length >= 1) {
-        showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы создать новый.', true);
-        return;
-    }
-    const id = 'q-' + crypto.randomUUID();
-    const owner = agent.value ?? study.value.owner;
-    const question: ResearchQuestion = {
-        id,
-        version: 1,
-        homeDid: owner.did,
-        text: '',
-        authors: [],
-        editorDid: null,
-        signatures: [],
-        policy: newDraftQuestionPolicy(),
-        rights: { permissions: fullPermissions(), basis: 'author' },
-        materials: [],
-        statements: [],
-        status: 'draft',
-        previous: null,
-        derivedFrom: null,
-        etag: undefined,
-    };
-    const at = index === undefined ? study.value.questions.length : Math.max(0, Math.min(study.value.questions.length, index));
-    study.value.questions.splice(at, 0, question);
-    collapsed.value = { ...collapsed.value, [id]: false };
-    selectedQuestionId.value = id;
-    changed();
-    await focusQuestion(id, true);
-}
-
-function duplicateQuestion(question: ResearchQuestion, index: number) {
-    if (!study.value) return;
-    if (!questionEditable(question) || !studyEditable(study.value)) {
-        showNotice(policyExplanation(question, 'edit'), true);
-        return;
-    }
-    if (study.value.questions.length >= 1) {
-        showNotice('В исследовании может быть только один вопрос. Дублирование недоступно.', true);
-        return;
-    }
-    const id = 'q-' + crypto.randomUUID();
-    const copy = cloneQuestion(question);
-    copy.id = id;
-    copy.version = 1;
-    copy.homeDid = (agent.value ?? study.value.owner).did;
-    copy.authors = [];
-    copy.editorDid = null;
-    copy.signatures = [];
-    copy.status = 'draft';
-    copy.origin = undefined;
-    copy.previous = null;
-    copy.derivedFrom = null;
-    copy.etag = undefined;
-    copy.policy = newDraftQuestionPolicy();
-    copy.rights = { permissions: fullPermissions(), basis: 'author' };
-    study.value.questions.splice(index + 1, 0, copy);
-    collapsed.value = { ...collapsed.value, [id]: false };
-    selectedQuestionId.value = id;
-    changed();
-    void focusQuestion(id, true);
-}
-
-function moveQuestion(index: number, delta: number) {
-    if (!study.value) return;
-    if (!studyEditable(study.value)) {
-        showNotice(policyExplanation(study.value, 'edit'), true);
-        return;
-    }
-    const next = index + delta;
-    if (next < 0 || next >= study.value.questions.length) return;
-    const [item] = study.value.questions.splice(index, 1);
-    study.value.questions.splice(next, 0, item);
-    selectedQuestionId.value = item.id;
-    changed();
-}
-function moveQuestionTo(id: string, insertAt: number) {
-    if (!study.value) return;
-    if (!studyEditable(study.value)) {
-        showNotice(policyExplanation(study.value, 'edit'), true);
-        return;
-    }
-    const from = study.value.questions.findIndex(question => question.id === id);
-    if (from < 0) return;
-    let at = insertAt;
-    if (from < at) at--;
-    at = Math.max(0, Math.min(study.value.questions.length - 1, at));
-    if (at === from) return;
-    const [item] = study.value.questions.splice(from, 1);
-    study.value.questions.splice(at, 0, item);
-    selectedQuestionId.value = item.id;
-    changed();
-}
-
-function requestDeleteQuestion(question: ResearchQuestion, index: number) {
-    if (!study.value) return;
-    if (!questionEditable(question) || !studyEditable(study.value)) {
-        showNotice(policyExplanation(question, 'edit'), true);
-        return;
-    }
-    if (question.status !== 'draft' || question.materials.length > 0) {
-        deleteTarget.value = {
-            id: question.id,
-            text: question.text || 'Без текста',
-            signed: question.status !== 'draft',
-            materialCount: question.materials.length,
-        };
-    } else {
-        removeQuestion(question.id);
-    }
-}
-async function removeQuestion(id: string) {
-    if (!study.value) return;
-    const index = study.value.questions.findIndex(question => question.id === id);
-    if (index < 0) return;
-    study.value.questions.splice(index, 1);
-    const nextCollapsed = { ...collapsed.value };
-    delete nextCollapsed[id];
-    collapsed.value = nextCollapsed;
-    const remaining = study.value.questions;
-    if (selectedQuestionId.value === id) selectedQuestionId.value = remaining[Math.min(index, remaining.length - 1)]?.id;
-    changed();
-    if (remaining.length) {
-        const neighbor = remaining[Math.min(index, remaining.length - 1)];
-        await focusQuestion(neighbor.id, questionEditable(neighbor));
-    } else {
-        await nextTick();
-        addQuestionButton.value?.focus();
-    }
-}
-function confirmDelete() {
-    const target = deleteTarget.value;
-    deleteTarget.value = undefined;
-    if (target) void removeQuestion(target.id);
-}
-async function signCoauthor(question: ResearchQuestion) {
-    if (!study.value || actionBusy.value) return;
-    if (!canSupplement(question)) {
-        showNotice(policyExplanation(question, 'edit'), true);
-        return;
-    }
-    if (dirty.value) {
-        showNotice('Сохраните исследование перед подписанием соавторства.', true);
-        return;
-    }
-    if (saveError.value) {
-        showNotice('Сначала устраните ошибку сохранения.', true);
-        return;
-    }
-    actionBusy.value = true;
-    try {
-        const snapshot = await props.api.addCoauthor(study.value.id, question.id, etag.value);
-        applySnapshot(snapshot);
-        showNotice('Текущий агент подписан как соавтор вопроса.');
-        emit('refresh');
-    } catch (error) {
-        if (!(error instanceof ApiError && error.status === 401)) {
-            showNotice(messageFor(error, 'Не удалось подписать соавторство.'), true);
-        }
-    } finally {
-        actionBusy.value = false;
-    }
-}
-
-function attachMaterial(questionId: string, material: MaterialVersion) {
-    if (!study.value) return;
-    const question = study.value.questions.find(item => item.id === questionId);
-    if (!question) return;
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    const copy = cloneMaterial(material);
-    const index = question.materials.findIndex(item => item.id === copy.id);
-    if (index >= 0) {
-        if (sameVersion(question.materials[index].version, copy.version)) {
-            showNotice('Материал этой редакции уже привязан к вопросу.');
-            return;
-        }
-        question.materials.splice(index, 1, copy);
-    } else {
-        question.materials.push(copy);
-    }
-    selectedQuestionId.value = question.id;
-    changed();
-    showNotice('Материал «' + copy.name + '» привязан к вопросу.');
-}
-function removeMaterial(question: ResearchQuestion, material: MaterialVersion) {
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    const target = study.value?.questions.find(item => item.id === question.id);
-    if (!target) return;
-    target.materials = target.materials.filter(item => !(item.id === material.id && sameVersion(item.version, material.version)));
-    changed();
-    showNotice('Материал «' + material.name + '» удалён из вопроса.');
-}
-function attachStatementContext(questionId: string, context: StatementContext) {
-    if (!study.value) return;
-    const question = study.value.questions.find(item => item.id === questionId);
-    if (!question) return;
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    const copy = cloneStatementContext(context);
-    const list = question.statements ?? [];
-    const index = list.findIndex(item => item.id === copy.id);
-    if (index >= 0) {
-        if (sameVersion(list[index].version, copy.version)) {
-            showNotice('Утверждение этой редакции уже добавлено к вопросу.');
-            return;
-        }
-        list.splice(index, 1, copy);
-    } else {
-        list.push(copy);
-    }
-    question.statements = list;
-    selectedQuestionId.value = question.id;
-    changed();
-    showNotice('Утверждение «' + copy.title + '» добавлено как контекст вопроса.');
-}
-function attachStatement(questionId: string, statement: Statement) {
-    attachStatementContext(questionId, statementContextOf(statement));
-}
-function removeStatementContext(question: ResearchQuestion, context: StatementContext) {
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    const target = study.value?.questions.find(item => item.id === question.id);
-    if (!target) return;
-    target.statements = (target.statements ?? []).filter(item => !(item.id === context.id && sameVersion(item.version, context.version)));
-    changed();
-    showNotice('Утверждение «' + context.title + '» удалено из контекста вопроса.');
-}
-async function updateMaterial(question: ResearchQuestion, material: MaterialVersion) {
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    if (!materialHasNewer(material)) return;
-    try {
-        const fresh = await props.api.material({ id: material.id, version: material.latestVersion });
-        attachMaterial(question.id, fresh);
-    } catch (error) {
-        if (!(error instanceof ApiError && error.status === 401)) {
-            showNotice(messageFor(error, 'Не удалось получить новую редакцию материала.'), true);
-        }
-    }
-}
-function addMaterialToQuestion(question: ResearchQuestion) {
-    selectedQuestionId.value = question.id;
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    paletteOpen.value = true;
-    pulseOpen.value = false;
-}
 function openPreview(material: MaterialVersion) {
     void router.push({ name: 'material', params: { id: material.id, version: material.version } });
 }
-function showOnMap(material: MaterialVersion) {
-    if (material.kind !== 'geojson') return;
-    pinnedMaterialKeys.value = [geoKey(material)];
-    hoverHighlight.value = null;
-    void ensureGeo(material);
-    pulseOpen.value = true;
-    void nextTick(() => document.querySelector('.pulse-map')?.scrollIntoView({ block: 'nearest' }));
-}
-function onQuestionHover(question: ResearchQuestion, hovered: boolean) {
-    if (!hovered) {
-        if (hoverHighlight.value?.questionId === question.id) hoverHighlight.value = null;
-        return;
-    }
-    const materials = question.materials.filter(material => material.kind === 'geojson');
-    hoverHighlight.value = materials.length ? { materials, questionId: question.id } : null;
-}
-
-function dragTypes(event: DragEvent) {
-    return Array.from(event.dataTransfer?.types ?? []);
-}
-function isMaterialDrag(event: DragEvent) {
-    return dragTypes(event).includes('application/x-geocontext-material');
-}
-function isStatementDrag(event: DragEvent) {
-    return dragTypes(event).includes('application/x-geocontext-statement');
-}
-function isSourceDrag(event: DragEvent) {
-    return isMaterialDrag(event) || isStatementDrag(event);
-}
-function isQuestionDrag(event: DragEvent) {
-    return dragTypes(event).includes('application/x-geocontext-question')
-        || dragTypes(event).includes('application/x-geocontext-question-move');
-}
-function onCardDragOver(question: ResearchQuestion, event: DragEvent) {
-    if (!isSourceDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const allowed = questionEditable(question);
-    if (event.dataTransfer) event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
-    dropOnQuestion.value = { id: question.id, state: allowed ? 'allowed' : 'forbidden' };
-    dropReason.value = allowed ? '' : policyExplanation(question, 'attach');
-}
-function onCardDrop(question: ResearchQuestion, event: DragEvent) {
-    if (!isSourceDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    dropOnQuestion.value = null;
-    dropReason.value = '';
-    if (!questionEditable(question)) {
-        showNotice(policyExplanation(question, 'attach'), true);
-        return;
-    }
-    if (isStatementDrag(event)) {
-        const rawStatement = event.dataTransfer?.getData('application/x-geocontext-statement');
-        if (!rawStatement) return;
-        try {
-            attachStatementContext(question.id, JSON.parse(rawStatement) as StatementContext);
-        } catch {
-            showNotice('Не удалось прочитать перетаскиваемое утверждение.', true);
-        }
-        return;
-    }
-    const raw = event.dataTransfer?.getData('application/x-geocontext-material');
-    if (!raw) return;
-    try {
-        attachMaterial(question.id, JSON.parse(raw) as MaterialVersion);
-    } catch {
-        showNotice('Не удалось прочитать перетаскиваемый материал.', true);
-    }
-}
-function onCardDragLeave(question: ResearchQuestion, event: DragEvent) {
-    if (!isSourceDrag(event)) return;
-    const current = event.currentTarget as HTMLElement;
-    const related = event.relatedTarget as Node | null;
-    if (related && current.contains(related)) return;
-    if (dropOnQuestion.value?.id === question.id) {
-        dropOnQuestion.value = null;
-        dropReason.value = '';
-    }
-}
-function onQuestionDragStart(event: DragEvent, question: ResearchQuestion) {
-    if (!study.value || !studyEditable(study.value)) {
-        event.preventDefault();
-        showNotice(policyExplanation(study.value ?? question, 'edit'), true);
-        return;
-    }
-    if (!event.dataTransfer) return;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('application/x-geocontext-question-move', JSON.stringify({ id: question.id }));
-    event.dataTransfer.setData('text/plain', question.text || 'Вопрос');
-}
-function insertionIndexAt(clientY: number) {
-    const cards = Array.from(questionListRef.value?.querySelectorAll<HTMLElement>('.question-card') ?? []);
-    let index = 0;
-    for (const card of cards) {
-        const rect = card.getBoundingClientRect();
-        if (clientY > rect.top + rect.height / 2) index++;
-        else break;
-    }
-    return index;
-}
-function onListDragOver(event: DragEvent) {
-    if (!isQuestionDrag(event)) return;
-    event.preventDefault();
-    if (event.dataTransfer) {
-        event.dataTransfer.dropEffect = dragTypes(event).includes('application/x-geocontext-question-move') ? 'move' : 'copy';
-    }
-    dropIndex.value = insertionIndexAt(event.clientY);
-}
-function onListDrop(event: DragEvent) {
-    if (!isQuestionDrag(event)) return;
-    event.preventDefault();
-    const index = insertionIndexAt(event.clientY);
-    const max = study.value?.questions.length ?? 0;
-    const insertAt = Math.max(0, Math.min(max, index));
-    dropIndex.value = null;
-    if (!study.value || !studyEditable(study.value)) {
-        showNotice(policyExplanation(study.value ?? study.value!.questions[0], 'edit'), true);
-        return;
-    }
-    if (dragTypes(event).includes('application/x-geocontext-question-move')) {
-        const raw = event.dataTransfer?.getData('application/x-geocontext-question-move');
-        if (!raw) return;
-        try {
-            const payload = JSON.parse(raw) as { id: string };
-            moveQuestionTo(payload.id, insertAt);
-        } catch {
-            showNotice('Не удалось переставить вопрос.', true);
-        }
-        return;
-    }
-    const raw = event.dataTransfer?.getData('application/x-geocontext-question');
-    if (!raw) return;
-    try {
-        insertCounterpartyQuestion(JSON.parse(raw) as ResearchQuestion, insertAt);
-    } catch {
-        showNotice('Не удалось прочитать вопрос контрагента.', true);
-    }
-}
-function onListDragLeave(event: DragEvent) {
-    const current = event.currentTarget as HTMLElement;
-    const related = event.relatedTarget as Node | null;
-    if (!related || !current.contains(related)) dropIndex.value = null;
-}
-function insertCounterpartyQuestion(source: ResearchQuestion, index?: number) {
-    if (!study.value) return;
-    if (!studyEditable(study.value)) {
-        showNotice(policyExplanation(study.value, 'edit'), true);
-        return;
-    }
-    if (study.value.questions.length >= 1) {
-        showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы добавить вопрос из окружения.', true);
-        return;
-    }
-    const copied = cloneQuestion(source);
-    copied.id = 'q-' + crypto.randomUUID();
-    if (!copied.origin) {
-        const sourceAgent = source.authors[0] ? agentOf(source.authors[0]) : (agent.value ?? study.value.owner);
-        copied.origin = {
-            agent: { ...sourceAgent },
-            sourceQuestionId: source.id,
-            sourceVersion: source.version,
-        };
-    }
-    const at = index === undefined ? study.value.questions.length : Math.max(0, Math.min(study.value.questions.length, index));
-    study.value.questions.splice(at, 0, copied);
-    collapsed.value = { ...collapsed.value, [copied.id]: false };
-    selectedQuestionId.value = copied.id;
-    changed();
-    showNotice('Вопрос контрагента добавлен в исследование.');
-}
-function onQuestionMenu(question: ResearchQuestion, index: number, action: string) {
-    if (action === 'duplicate') duplicateQuestion(question, index);
-    else if (action === 'move-up') moveQuestion(index, -1);
-    else if (action === 'move-down') moveQuestion(index, 1);
-    else if (action === 'coauthor') void signCoauthor(question);
-    else if (action === 'delete') requestDeleteQuestion(question, index);
-}
-
-function onPaletteAddMaterial(material: MaterialVersion) {
-    if (!selectedQuestionId.value) {
-        showNotice('Сначала выберите карточку вопроса.', true);
-        return;
-    }
-    attachMaterial(selectedQuestionId.value, material);
-}
-function onPaletteAddQuestion(question: ResearchQuestion) {
-    insertCounterpartyQuestion(question);
-}
-function onPaletteAddStatement(statement: Statement) {
-    if (!selectedQuestionId.value) {
-        showNotice('Сначала выберите карточку вопроса.', true);
-        return;
-    }
-    attachStatement(selectedQuestionId.value, statement);
-}
-function onPaletteHighlight(value: { materials: MaterialVersion[]; question?: ResearchQuestion } | null) {
-    if (!value) {
-        hoverHighlight.value = null;
-        return;
-    }
-    hoverHighlight.value = { materials: value.materials, questionId: value.question?.id };
-    for (const material of value.materials) if (material.kind === 'geojson') void ensureGeo(material);
-}
-
 const headerMenu = computed(() => {
     const current = study.value;
     if (!current) return [];
@@ -991,81 +383,6 @@ async function headerAction(action: string) {
         actionBusy.value = false;
     }
 }
-
-function schedulePoll(run: ResearchRun) {
-    clearTimeout(pollTimer);
-    const token = ++pollToken;
-    const ref = { id: run.id, version: run.version };
-    pollTimer = setTimeout(async () => {
-        if (disposed || token !== pollToken) return;
-        try {
-            const next = await props.api.runStatus(ref);
-            if (disposed || token !== pollToken) return;
-            await trackRun(next);
-        } catch (error) {
-            if (disposed || token !== pollToken) return;
-            if (error instanceof ApiError && error.status === 401) emit('expired');
-            else emit('event', 'Не удалось получить состояние запуска.', true);
-        }
-    }, 650);
-}
-async function trackRun(run: ResearchRun) {
-    activeRun.value = run;
-    const index = history.value.findIndex(item => item.id === run.id);
-    if (index >= 0) history.value.splice(index, 1, run);
-    else history.value.unshift(run);
-    if (unfinishedRun(run)) {
-        schedulePoll(run);
-        return;
-    }
-    pollToken++;
-    clearTimeout(pollTimer);
-    if (run.state === 'succeeded') {
-        activeRun.value = undefined;
-        emit('event', runStateLabels[run.state], false);
-        if (study.value) study.value.latestSuccessfulRunId = run.id;
-        await loadRuns();
-        emit('refresh');
-    } else {
-        emit('event', runStateLabels[run.state], true);
-    }
-}
-async function startRun(options: StartRunOptions = {}) {
-    if (!study.value || starting.value) return;
-    if (dirty.value) {
-        showNotice('Сохраните исследование перед запуском.', true);
-        return;
-    }
-    if (saveError.value) {
-        showNotice('Сначала устраните ошибку сохранения.', true);
-        return;
-    }
-    starting.value = true;
-    serverIssues.value = [];
-    try {
-        const run = await props.api.startRun(study.value.id, study.value.version, options);
-        emit('event', runStateLabels[run.state], false);
-        await trackRun(run);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 401) emit('expired');
-        else if (error instanceof ApiError && error.status === 422) {
-            const fieldErrors: Record<string, string> = {};
-            if (error.fieldErrors) {
-                for (const [key, value] of Object.entries(error.fieldErrors)) {
-                    fieldErrors[key] = Array.isArray(value) ? value.join(', ') : value;
-                }
-            }
-            serverIssues.value = issuesFromFieldErrors(fieldErrors, study.value);
-            showNotice(messageFor(error, 'Исправьте условия готовности и повторите запуск.'), true);
-        } else showNotice(messageFor(error, 'Не удалось запустить исследование.'), true);
-    } finally {
-        starting.value = false;
-    }
-}
-function retryActiveRun() {
-    void startRun({});
-}
-
 async function jumpToIssue(issue: ReadinessIssue) {
     if (!study.value) return;
     if (issue.target.kind === 'title') {
@@ -1075,6 +392,7 @@ async function jumpToIssue(issue: ReadinessIssue) {
         return;
     }
     if (issue.target.kind === 'questions') {
+        openTab('questions');
         if (!study.value.questions.length) {
             await addQuestion();
             return;
@@ -1088,29 +406,37 @@ async function jumpToIssue(issue: ReadinessIssue) {
     const questionId = issue.target.questionId;
     const question = study.value.questions.find(item => item.id === questionId);
     if (!question) return;
+    openTab('questions');
     collapsed.value = { ...collapsed.value, [question.id]: false };
     selectedQuestionId.value = question.id;
-    if (!questionEditable(question)) {
-        paletteOpen.value = true;
-        pulseOpen.value = false;
-    }
     await focusQuestion(question.id, questionEditable(question));
 }
 
+function selectQuestion(id: string) {
+    selectedQuestionId.value = id;
+    if (collapsed.value[id]) collapsed.value = { ...collapsed.value, [id]: false };
+}
+
 function section(name: string) {
-    if (name === 'history') {
-        tab.value = 'runs';
+    if (name === 'history' || name === 'runs') {
+        openTab('runs');
         void loadRuns();
         return;
     }
-    tab.value = 'setup';
     if (name === 'materials') {
-        paletteOpen.value = true;
-        pulseOpen.value = false;
-    } else if (name === 'launch') {
-        pulseOpen.value = true;
-        void nextTick(() => document.querySelector('.pulse-launch')?.scrollIntoView({ block: 'nearest' }));
+        openTab('materials');
+        return;
     }
+    if (name === 'launch') {
+        openTab('launch');
+        void nextTick(() => document.querySelector('.pulse-launch')?.scrollIntoView({ block: 'nearest' }));
+        return;
+    }
+    if (name === 'map') {
+        openTab('map');
+        return;
+    }
+    openTab('questions');
 }
 
 function unload(event: BeforeUnloadEvent) {
@@ -1140,8 +466,7 @@ onUnmounted(() => {
     draft.dispose();
     if (leaveResolve) resolveLeave(false);
     clearTimeout(noticeTimer);
-    clearTimeout(pollTimer);
-    pollToken++;
+    disposeRuns();
     window.removeEventListener('beforeunload', unload);
 });
 </script>
@@ -1150,34 +475,21 @@ onUnmounted(() => {
     <div class="research-editor">
         <div class="research-editor__inner">
             <header class="research-header">
-                <div class="research-header__top">
-                    <router-link to="/" class="back-link">
-                        <Icon name="chevron-left" :size="14" />Все исследования
-                    </router-link>
-                    <span class="save-state" role="status" :class="{ 'save-state--error': !!saveError }">
-                        <Icon v-if="saving" name="refresh-cw" :size="13" />
-                        <Icon v-else-if="saveError" name="circle-alert" :size="13" />
-                        <Icon v-else-if="!dirty && study && study.status !== 'draft'" name="circle-check" :size="13" />
-                        {{ status || 'Загрузка' }}
-                    </span>
-                </div>
-                <template v-if="study">
-                    <div class="research-header__main">
-                        <input ref="titleInput" class="research-title-input" :value="study.title"
-                            placeholder="Новое исследование" aria-label="Название исследования"
-                            :readonly="!titleEditable"
-                            @input="onTitleInput" @click="!titleEditable && onTitleBlocked()" />
-                        <div class="research-header__actions">
-                            <button type="button" class="small-btn small-btn--primary"
-                                :disabled="!dirty || saving" @click="saveNow">
-                                {{ saving ? 'Сохранение...' : 'Сохранить' }}
-                            </button>
-                            <button type="button" class="small-btn"
-                                :disabled="!dirty || saving" @click="discardChanges">
-                                Отменить изменения
-                            </button>
-                        </div>
-                        <div class="research-header__chips">
+                <div class="research-header__card">
+                    <div class="research-header__top">
+                        <router-link to="/" class="back-link">
+                            <Icon name="chevron-left" :size="14" />Все исследования
+                        </router-link>
+                        <span class="save-state" role="status" :class="{
+                            'save-state--error': !!saveError,
+                            'save-state--ok': !saving && !saveError && !dirty && !!study && study.status !== 'draft',
+                        }">
+                            <Icon v-if="saving" name="refresh-cw" :size="13" />
+                            <Icon v-else-if="saveError" name="circle-alert" :size="13" />
+                            <Icon v-else-if="!dirty && study && study.status !== 'draft'" name="circle-check" :size="13" />
+                            {{ status || 'Загрузка' }}
+                        </span>
+                        <div v-if="study" class="research-header__chips">
                             <template v-if="study.status === 'draft' || !study.authors.length">
                                 <span class="draft-author">Будет подписан: {{ agent?.name ?? study.owner.name }}</span>
                             </template>
@@ -1194,38 +506,66 @@ onUnmounted(() => {
                                 :editable="study.status === 'draft'"
                                 :label="study.status === 'draft' ? 'Черновик политики' : undefined"
                                 @update:policy="updateStudyPolicy" />
-                            <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
-                                <template #trigger>
-                                    <button type="button" class="small-btn" :disabled="actionBusy"
-                                        aria-label="Действия исследования" title="Действия исследования">
-                                        <Icon name="ellipsis" :size="14" />Действия
-                                    </button>
-                                </template>
-                                <div class="question-menu" role="menu" aria-label="Действия исследования">
-                                    <button v-for="item in headerMenu" :key="item.id" type="button" role="menuitem"
-                                        :disabled="item.disabled || actionBusy" :title="item.reason || item.label"
-                                        @click="headerAction(item.id)">
-                                        <span>{{ item.label }}</span>
-                                        <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
-                                    </button>
-                                </div>
-                            </n-popover>
                         </div>
                     </div>
-                    <n-alert v-if="saveError" type="error" class="save-alert">
-                        {{ saveError }}
-                        <div class="actions">
-                            <button type="button" class="small-btn" @click="retrySave">Повторить</button>
-                            <button type="button" class="small-btn" @click="load()">Загрузить заново</button>
+                    <template v-if="study">
+                        <div class="research-header__main">
+                            <input ref="titleInput" class="research-title-input" :value="study.title"
+                                placeholder="Новое исследование" aria-label="Название исследования"
+                                :readonly="!titleEditable"
+                                @input="onTitleInput" @click="!titleEditable && onTitleBlocked()" />
+                            <div class="research-header__actions">
+                                <button type="button" class="small-btn small-btn--primary"
+                                    :disabled="!dirty || saving" @click="saveNow">
+                                    {{ saving ? 'Сохранение...' : 'Сохранить' }}
+                                </button>
+                                <button type="button" class="small-btn"
+                                    :disabled="!dirty || saving" @click="discardChanges">
+                                    Отменить изменения
+                                </button>
+                                <router-link v-if="props.id" class="small-btn"
+                                    :to="{ name: 'properties', query: { study: String(props.id) } }">
+                                    <Icon name="info" :size="14" />Свойства
+                                </router-link>
+                                <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
+                                    <template #trigger>
+                                        <button type="button" class="small-btn" :disabled="actionBusy"
+                                            aria-label="Действия исследования" title="Действия исследования">
+                                            <Icon name="ellipsis" :size="15" />Действия
+                                        </button>
+                                    </template>
+                                    <div class="question-menu" role="menu" aria-label="Действия исследования">
+                                        <button v-for="item in headerMenu" :key="item.id" type="button" role="menuitem"
+                                            :disabled="item.disabled || actionBusy" :title="item.reason || item.label"
+                                            @click="headerAction(item.id)">
+                                            <span>{{ item.label }}</span>
+                                            <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
+                                        </button>
+                                    </div>
+                                </n-popover>
+                            </div>
                         </div>
-                    </n-alert>
-                    <nav class="research-tabs" role="tablist" aria-label="Разделы исследования">
-                        <button type="button" role="tab" :aria-selected="tab === 'setup'"
-                            @click="tab = 'setup'">Настройка</button>
-                        <button type="button" role="tab" :aria-selected="tab === 'runs'"
-                            @click="tab = 'runs'; loadRuns()">Запуски <span class="count">{{ history.length }}</span></button>
-                    </nav>
-                </template>
+                        <n-alert v-if="saveError" type="error" class="save-alert">
+                            {{ saveError }}
+                            <div class="actions">
+                                <button type="button" class="small-btn" @click="retrySave">Повторить</button>
+                                <button type="button" class="small-btn" @click="load()">Загрузить заново</button>
+                            </div>
+                        </n-alert>
+                    </template>
+                </div>
+                <nav v-if="study" class="research-tabs" role="tablist" aria-label="Разделы исследования">
+                    <button type="button" role="tab" :aria-selected="tab === 'questions'"
+                        @click="openTab('questions')">Вопросы <span class="count">{{ study.questions.length }}</span></button>
+                    <button type="button" role="tab" :aria-selected="tab === 'materials'"
+                        @click="openTab('materials')">Материалы <span class="count">{{ materialsCount }}</span></button>
+                    <button type="button" role="tab" :aria-selected="tab === 'launch'"
+                        @click="openTab('launch')">Запуск</button>
+                    <button type="button" role="tab" :aria-selected="tab === 'map'"
+                        @click="openTab('map')">Карта <span class="count">{{ mapLayers.length }}</span></button>
+                    <button type="button" role="tab" :aria-selected="tab === 'runs'"
+                        @click="openTab('runs'); loadRuns()">Запуски <span class="count">{{ history.length }}</span></button>
+                </nav>
             </header>
 
             <div v-if="loading && !study" class="editor-state" role="status">
@@ -1249,20 +589,8 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <template v-if="tab === 'setup'">
-                    <div class="editor-layout" :class="{
-                        'editor-layout--palette-open': paletteOpen,
-                        'editor-layout--pulse-open': pulseOpen,
-                    }">
-                        <MaterialPalette v-if="paletteOpen" class="palette-column" :api="api" :demo="demo"
-                            :selected-question-id="selectedQuestionId"
-                            :selected-question-number="selectedQuestionNumber"
-                            @close="paletteOpen = false"
-                            @add-material="onPaletteAddMaterial"
-                            @add-question="onPaletteAddQuestion"
-                            @add-statement="onPaletteAddStatement"
-                            @highlight="onPaletteHighlight" />
-
+                <template v-if="tab === 'questions'">
+                    <div class="editor-page editor-page--questions">
                         <div class="questions-column">
                             <div class="questions-header">
                                 <div class="questions-header__title">
@@ -1270,8 +598,7 @@ onUnmounted(() => {
                                     <span class="readiness-summary">{{ readySummary(study) }}</span>
                                 </div>
                                 <div class="actions">
-                                    <button type="button" class="small-btn" :aria-expanded="paletteOpen"
-                                        @click="togglePalette">
+                                    <button type="button" class="small-btn" @click="openTab('materials')">
                                         <Icon name="paperclip" :size="14" />Материалы
                                     </button>
                                     <button type="button" class="small-btn" @click="toggleAllCollapsed">
@@ -1298,7 +625,7 @@ onUnmounted(() => {
                                         @update:text="updateQuestionText(question, $event)"
                                         @update:policy="updateQuestionPolicy(question, $event)"
                                         @toggle="toggleQuestion(question.id)"
-                                        @select="selectedQuestionId = question.id"
+                                        @select="selectQuestion(question.id)"
                                         @menu="onQuestionMenu(question, index, $event)"
                                         @add-material="addMaterialToQuestion(question)"
                                         @remove-material="removeMaterial(question, $event)"
@@ -1358,28 +685,38 @@ onUnmounted(() => {
                                 <small v-if="!titleEditable">Политика запрещает изменять дополнительные поля.</small>
                             </details>
                         </div>
-
-                        <div class="pulse-column" :class="{ 'pulse-column--open': pulseOpen }">
-                            <button type="button" class="sheet-close narrow-only" @click="pulseOpen = false">
-                                <Icon name="x" :size="14" />Закрыть пульт
-                            </button>
-                            <RightPulse :study="study" :agent="agent ?? study.owner" :demo="demo"
-                                :history="history" :active-run="activeRun" :last-report="lastReport"
-                                :last-successful-run="lastSuccessfulRun" :divergence="divergence"
-                                :server-issues="serverIssues" :map-layers="mapLayers"
-                                :map-active-ids="activeMapIds" :saving="saving" :starting="starting"
-                                @start="startRun" @retry="retryActiveRun"
-                                @open-report="emit('report', $event)"
-                                @jump-issue="jumpToIssue" @expand-map="mapModalOpen = true"
-                                @blocked="showNotice($event, true)" />
-                        </div>
                     </div>
+                </template>
 
-                    <div class="narrow-action-bar">
-                        <span class="narrow-readiness">{{ narrowReadiness }}</span>
-                        <button type="button" class="launch-button" @click="togglePulse">
-                            <Icon name="play" :size="15" />Запустить
-                        </button>
+                <template v-else-if="tab === 'materials'">
+                    <div class="editor-page editor-page--materials">
+                        <MaterialPalette class="palette-page" :api="api" :demo="demo"
+                            :selected-question-id="selectedQuestionId"
+                            :selected-question-number="selectedQuestionNumber"
+                            @close="openTab('questions')"
+                            @add-material="onPaletteAddMaterial"
+                            @add-question="onPaletteAddQuestion"
+                            @add-statement="onPaletteAddStatement"
+                            @highlight="onPaletteHighlight" />
+                    </div>
+                </template>
+
+                <template v-else-if="tab === 'launch'">
+                    <div class="editor-page editor-page--launch">
+                        <RightPulse class="pulse-page" :study="study" :agent="agent ?? study.owner" :demo="demo"
+                            :history="history" :active-run="activeRun" :last-report="lastReport"
+                            :last-successful-run="lastSuccessfulRun" :divergence="divergence"
+                            :server-issues="serverIssues" :saving="saving" :starting="starting"
+                            @start="startRun" @retry="retryActiveRun"
+                            @open-report="emit('report', $event)"
+                            @jump-issue="jumpToIssue"
+                            @blocked="showNotice($event, true)" />
+                    </div>
+                </template>
+
+                <template v-else-if="tab === 'map'">
+                    <div class="editor-page editor-page--map">
+                        <ResearchMapPanel :layers="mapLayers" :active-ids="activeMapIds" />
                     </div>
                 </template>
 
@@ -1426,15 +763,5 @@ onUnmounted(() => {
             </div>
         </n-modal>
 
-        <n-modal v-model:show="mapModalOpen" preset="card" title="Карта исследования"
-            style="width:min(1120px,96vw)">
-            <div class="stack">
-                <GeoMapView :layers="mapLayers" :active-ids="activeMapIds" mode="full"
-                    :empty-text="'Добавьте GeoJSON к вопросу, чтобы увидеть слой на карте'" />
-                <div class="actions">
-                    <button type="button" class="small-btn" @click="mapModalOpen = false">Закрыть</button>
-                </div>
-            </div>
-        </n-modal>
     </div>
 </template>

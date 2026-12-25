@@ -2,140 +2,15 @@ import { ApiError } from '../api.ts';
 import { parseGeo } from '../../features/map/geo.ts';
 import { same, finished, isRagUpdate, ragFields, type ReportDefinition, type Run, content } from '../contract.ts';
 import type {
-    Content, FormDefinition, LlmKeyInput, LlmKeyStatus, Material, NodeStatus, Operation, OperationDefinition,
-    PersonalStats, RagConfig, RagUpdate, RagUpdateResult, Research, RunSummary, StatsPeriodKind, VersionRef,
+    Content, FormDefinition, LlmKeyInput, LlmKeyStatus, Material, Operation, OperationDefinition,
+    RagConfig, RagUpdate, RagUpdateResult, Research, RunSummary, StatsPeriodKind, VersionRef,
 } from '../contract.ts';
+import {
+    defaultKey, defaultRag, demoHistory, demoOperationDefinitions, examples, fingerprint, reportSource, seedOperations,
+    type Database, type Job,
+} from './demo-store-seed.ts';
+import { buildNode, buildStats, operation } from './demo-store-account.ts';
 
-type Entry = { material: Material; text: string };
-type Job = { run: Run; key: string; fail: boolean; report?: ReportDefinition };
-type KeyReceipt = { key: string; body: string; result: LlmKeyStatus };
-type OperationReceipt = { key: string; operationId: string; resultId: string };
-type Database = {
-    jobs: Job[];
-    studies: Research[];
-    deleted: string[];
-    entries: Entry[];
-    forms: FormDefinition[];
-    receipts: { operation: string; key: string; body: string; result: Research | Material }[];
-    rag: RagConfig;
-    llmKey: LlmKeyStatus;
-    operations: Operation[];
-    keyReceipts: KeyReceipt[];
-    operationReceipts: OperationReceipt[];
-};
-const shared = { id: 'demo-material', version: 1 };
-const reportSource = { ...shared, version: 2 };
-const day = (n: number) => new Date(Date.UTC(2026, 11, n, 9)).toISOString();
-const dayMs = 24 * 60 * 60 * 1000;
-
-function defaultRag(): RagConfig {
-    return {
-        version: 3, enabled: true, searchMode: 'semantic', topK: 5, threshold: 0.35,
-        chunkSize: 800, chunkOverlap: 120, embeddingModel: 'demo-embed', generationModel: 'demo-local',
-        provider: 'local', monthlyLimit: { amount: 10, currency: 'USD' }, onLimit: 'block',
-        updatedAt: day(8), demo: true,
-    };
-}
-
-function defaultKey(): LlmKeyStatus {
-    return { configured: true, provider: 'local', model: 'demo-local', updatedAt: day(8), demo: true };
-}
-
-function seedOperations(): Operation[] {
-    return [
-        {
-            demo: true, id: 'demo-op-failed', operationId: 'reindex-library', title: 'Переиндексация библиотеки',
-            state: 'failed', createdAt: day(11), updatedAt: day(11),
-            initiator: { id: 'demo-agent', name: 'Учебный агент' },
-            progress: { step: 'Ошибка', completed: 1, total: 2 }, result: null,
-            failure: { status: 503, title: 'Учебный сбой', code: 'unavailable' },
-        },
-        {
-            demo: true, id: 'demo-op-reindex', operationId: 'reindex-library', title: 'Переиндексация библиотеки',
-            state: 'succeeded', createdAt: day(9), updatedAt: day(9),
-            initiator: { id: 'demo-agent', name: 'Учебный агент' },
-            progress: { step: 'Готово', completed: 2, total: 2 },
-            result: { summary: 'Учебный индекс пересобран', at: day(9) }, failure: null,
-        },
-    ];
-}
-
-export function demoOperationDefinitions(): OperationDefinition[] {
-    return [
-        {
-            demo: true, id: 'reindex-library', title: 'Переиндексация библиотеки',
-            description: 'Пересобрать поисковый индекс по материалам узла.',
-            available: true, blockedReason: null, confirmationRequired: true, destructive: false,
-        },
-        {
-            demo: true, id: 'create-backup', title: 'Создать копию',
-            description: 'Резервная копия узла появится после подключения хранилища копий.',
-            available: false, blockedReason: 'not_connected', confirmationRequired: true, destructive: false,
-        },
-        {
-            demo: true, id: 'vacuum-storage', title: 'Очистить хранилище',
-            description: 'Операция обслуживания хранилища ещё не подключена.',
-            available: false, blockedReason: 'not_connected', confirmationRequired: true, destructive: true,
-        },
-    ];
-}
-
-function examples(): Database {
-    function study(id: string, title: string, date: number, ref = shared): Research {
-        return {
-            key: { id, version: 1 }, title, values: { name: title, topic: 'territory' },
-            materials: [ref], form: { id: 'research', version: 2 }, favorite: id === 'park',
-            archived: id === 'archive', updatedAt: day(date), latestSuccessfulRunId: id === 'boundary' ? 'demo-run' : null,
-        };
-    }
-    function entry(key: VersionRef, name: string, text: string, indexStatus: Material['indexStatus'] = 'indexed'): Entry {
-        const geo = name.endsWith('.geojson');
-        return { material: { key, name, createdAt: day(key.version), kind: geo ? 'geojson' : 'document',
-            mediaType: geo ? 'application/geo+json' : 'text/plain', indexStatus }, text };
-    }
-    return {
-        jobs: [], receipts: [], forms: [], deleted: [],
-        rag: defaultRag(), llmKey: defaultKey(), operations: seedOperations(),
-        keyReceipts: [], operationReceipts: [],
-        studies: [
-            study('park', 'Участок у городского парка', 18),
-            study('trail', 'Пешеходный маршрут вдоль реки', 15),
-            study('boundary', 'Границы зелёной зоны', 12, reportSource),
-            study('archive', 'План озеленения квартала', 4),
-        ],
-        entries: [
-            entry(reportSource, 'Учебная справка.txt', 'Границы парка проходят вдоль реки. Требуется уточнение кадастрового плана.'),
-            entry(shared, 'Учебная справка.txt', 'Парк расположен у реки.'),
-            entry({ id: 'river', version: 1 }, 'Водоохранная зона.txt', 'Береговая полоса реки предназначена для общего пользования.'),
-            entry({ id: 'point', version: 1 }, 'Участок.geojson', '{"type":"Point","coordinates":[37.6,55.7]}', 'excluded'),
-            entry({ id: 'plan', version: 1 }, 'Проект.txt', 'Схема размещения остановок.', 'pending'),
-        ],
-    };
-}
-
-export function demoHistory(id: string): RunSummary[] {
-    return id === 'boundary' ? [
-        { id: 'demo-failure', state: 'failed', createdAt: day(12) },
-        { id: 'demo-run', state: 'succeeded', createdAt: day(10) },
-    ] : [];
-}
-
-function fingerprint(text: string) {
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index++) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
-function dateInZone(timeZone: string, date: Date) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    }).formatToParts(date);
-    const value = (type: string) => parts.find(part => part.type === type)?.value ?? '';
-    return value('year') + '-' + value('month') + '-' + value('day');
-}
 
 export function demoStore(
     storage: Storage,
@@ -256,164 +131,6 @@ export function demoStore(
         find(db, study.key.id).latestSuccessfulRunId = run.id;
     }
 
-    function buildStats(period: StatsPeriodKind, timezone: string): PersonalStats {
-        if (period !== '7d' && period !== '30d' && period !== 'all') throw new ApiError(422, 'validation_failed');
-        try {
-            new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date(now()));
-        } catch {
-            throw new ApiError(422, 'validation_failed');
-        }
-        const end = now();
-        const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
-        const activity: PersonalStats['activity'][number][] = [];
-        for (let offset = days - 1; offset >= 0; offset--) {
-            const date = new Date(end - offset * dayMs);
-            const index = offset + 1;
-            const studies = offset % 5 === 0 ? 1 : 0;
-            const files = offset % 3 === 0 ? 1 : 0;
-            const runsSucceeded = offset % 4 === 0 ? 1 : 0;
-            const runsFailed = offset % 11 === 0 ? 1 : 0;
-            const reports = offset % 6 === 0 ? 1 : 0;
-            const llmRequests = runsSucceeded * 3 + (offset % 4);
-            activity.push({
-                date: dateInZone(timezone, date),
-                studies,
-                recordBytes: studies * (2048 * (index % 7 + 1)),
-                files,
-                fileBytes: files * (1536 * (index % 5 + 1)),
-                runsSucceeded,
-                runsFailed,
-                reports,
-                llmRequests,
-                inputTokens: llmRequests * 120,
-                outputTokens: llmRequests * 45,
-            });
-        }
-        const sum = (pick: (day: (typeof activity)[number]) => number) => activity.reduce((total, item) => total + pick(item), 0);
-        const studies = sum(item => item.studies);
-        const files = sum(item => item.files);
-        const succeeded = sum(item => item.runsSucceeded);
-        const failed = sum(item => item.runsFailed);
-        const llmRequests = sum(item => item.llmRequests);
-        const inputTokens = sum(item => item.inputTokens);
-        const outputTokens = sum(item => item.outputTokens);
-        const amount = Math.round((inputTokens * 0.0000015 + outputTokens * 0.000004) * 1000) / 1000;
-        return {
-            demo: true,
-            period: {
-                kind: period,
-                from: period === 'all' ? null : new Date(end - days * dayMs).toISOString(),
-                to: new Date(end).toISOString(),
-                timezone,
-            },
-            generatedAt: new Date(end).toISOString(),
-            studies: { created: studies, recordBytes: sum(item => item.recordBytes) },
-            files: { uploaded: files, bytes: sum(item => item.fileBytes) },
-            runs: { total: succeeded + failed, succeeded, failed },
-            reports: { completed: sum(item => item.reports) },
-            llm: {
-                requests: llmRequests, inputTokens, outputTokens,
-                estimatedCost: { amount, currency: 'USD', tariffPeriod: 'month', estimated: true },
-            },
-            activity,
-            errors: [
-                {
-                    id: 'demo-error-run', kind: 'run', title: 'Учебный сбой запуска', code: 'unavailable',
-                    occurredAt: new Date(end - 2 * dayMs).toISOString(), researchId: 'boundary', runId: 'demo-failure',
-                    material: null,
-                },
-                {
-                    id: 'demo-error-index', kind: 'indexing', title: 'Учебный материал с ошибкой индексации',
-                    code: 'indexing_failed', occurredAt: new Date(end - 4 * dayMs).toISOString(),
-                    researchId: null, runId: null, material: { id: 'demo-broken', version: 1 },
-                },
-            ],
-        };
-    }
-
-    function buildNode(db: Database): NodeStatus {
-        const time = new Date(now()).toISOString();
-        const keyStatus = { ...db.llmKey };
-        return {
-            demo: true,
-            checkedAt: time,
-            staleAfterSeconds: 60,
-            status: 'ok',
-            node: { id: 'demo-node', name: 'Учебный узел' },
-            services: [
-                { id: 'gateway', role: 'gateway', name: 'Шлюз', version: '0.3.0', status: 'ok', available: true, latencyMs: 12, queue: 0 },
-                { id: 'database', role: 'database', name: 'База данных', version: '0.2', status: 'ok', available: true, latencyMs: 4 },
-                { id: 'indexer', role: 'indexer', name: 'Индексатор', version: '0.2', status: 'ok', available: true, queue: 1 },
-                { id: 'llm', role: 'llm', name: 'Языковая модель', version: null, status: 'ok', available: true, latencyMs: null },
-            ],
-            dependencies: [
-                { from: 'gateway', to: 'database', kind: 'sql' },
-                { from: 'gateway', to: 'indexer', kind: 'http' },
-                { from: 'indexer', to: 'llm', kind: 'http' },
-            ],
-            storage: {
-                databaseBytes: 7340032, libraryBytes: 12582912, indexBytes: 4194304, measuredAt: time,
-            },
-            llm: {
-                provider: keyStatus.configured ? keyStatus.provider : null,
-                model: keyStatus.configured ? keyStatus.model : null,
-                keyStatus,
-                providers: [
-                    { id: 'local', name: 'Локальная модель', kind: 'local', models: ['demo-local', 'demo-local-small'] },
-                    { id: 'demo-cloud', name: 'Учебный провайдер', kind: 'external', models: ['demo-cloud-model'] },
-                ],
-                usage: {
-                    requests: 42, inputTokens: 5040, outputTokens: 1890,
-                    estimatedCost: { amount: 0.015, currency: 'USD', tariffPeriod: 'month', estimated: true },
-                },
-            },
-            models: {
-                checkedAt: time,
-                status: 'ok',
-                embedding: {
-                    role: 'embedding', model: 'bge-m3', ready: true, active: true, dimensions: 1024, source: 'bundled',
-                },
-                reranker: {
-                    role: 'reranker', model: 'bge-reranker-v2-m3', ready: true, active: true, source: 'bundled',
-                },
-                generation: {
-                    provider: keyStatus.configured ? keyStatus.provider : 'demo-cloud',
-                    model: keyStatus.configured ? keyStatus.model : 'demo-cloud-model',
-                    external: true,
-                    keyConfigured: keyStatus.configured,
-                },
-            },
-            sections: {
-                monitoring: { available: true, reason: null, writable: true },
-                rag: { available: true, reason: null, writable: true },
-                keys: { available: true, reason: null, writable: true },
-                operations: { available: true, reason: null, writable: true },
-                links: { available: false, reason: 'not_connected', writable: false },
-                copies: { available: false, reason: 'not_connected', writable: false },
-            },
-        };
-    }
-
-    function advanceOperation(item: Operation) {
-        if (item.state === 'queued') {
-            item.state = 'running';
-            item.progress = { step: 'Индексация', completed: 1, total: 2 };
-            item.updatedAt = new Date(now()).toISOString();
-        } else if (item.state === 'running') {
-            const time = new Date(now()).toISOString();
-            item.state = 'succeeded';
-            item.progress = { step: 'Готово', completed: 2, total: 2 };
-            item.result = { summary: 'Учебная операция завершена', at: time };
-            item.updatedAt = time;
-        }
-    }
-
-    function operation(db: Database, id: string) {
-        const item = db.operations.find(entry => entry.id === id);
-        if (!item) throw new ApiError(404, 'not_found');
-        advanceOperation(item);
-        return item;
-    }
 
     return {
         material: (ref: VersionRef) => transaction(db => entry(db, ref).material),
@@ -551,8 +268,8 @@ export function demoStore(
                 return material;
             }), true);
         },
-        stats: (period: StatsPeriodKind, timezone: string) => transaction(() => buildStats(period, timezone)),
-        node: () => transaction(db => buildNode(db)),
+        stats: (period: StatsPeriodKind, timezone: string) => transaction(() => buildStats(period, timezone, now)),
+        node: () => transaction(db => buildNode(db, now)),
         rag: () => transaction(db => db.rag),
         updateRag: (body: RagUpdate) => transaction(db => {
             if (!isRagUpdate(body)) throw new ApiError(422, 'validation_failed');
@@ -645,7 +362,7 @@ export function demoStore(
             db.operationReceipts.push({ key, operationId, resultId: created.id });
             return created;
         }, true, true),
-        operation: (id: string) => transaction(db => operation(db, id), true),
+        operation: (id: string) => transaction(db => operation(db, id, now), true),
         operationLog: () => transaction(db => [...db.operations]),
     };
 }

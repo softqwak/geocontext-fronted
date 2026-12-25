@@ -3,7 +3,6 @@ import type { GlobalThemeOverrides } from 'naive-ui';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ListView = 'auto' | 'table' | 'cards';
-export type DiagnosticsTab = 'Запуски' | 'Журнал' | 'Ошибки';
 
 export type Settings = {
     theme: ThemeMode;
@@ -12,22 +11,10 @@ export type Settings = {
     fontSize: number;
     radius: number;
     reducedMotion: boolean;
-    toolbarLabels: boolean;
-    left: boolean;
-    right: boolean;
-    bottom: boolean;
-    width: number;
-    inspector: number;
-    height: number;
-    split: number;
-    autoOpenDiagnostics: boolean;
     listView: ListView;
     defaultSort: string;
     sortDescending: boolean;
     autosaveDelay: number;
-    showQuick: boolean;
-    showStatus: boolean;
-    diagnosticsTab: DiagnosticsTab;
 };
 
 export const colorPresets = [
@@ -42,7 +29,6 @@ export const colorPresets = [
 ] as const;
 
 export const sortOptions = ['Изменено', 'Название', 'Статус', 'Мат.', 'Вер.'] as const;
-export const diagnosticsTabs: DiagnosticsTab[] = ['Запуски', 'Журнал', 'Ошибки'];
 
 export const settingsDefaults: Settings = {
     theme: 'system',
@@ -51,25 +37,11 @@ export const settingsDefaults: Settings = {
     fontSize: 13,
     radius: 4,
     reducedMotion: false,
-    toolbarLabels: true,
-    left: false,
-    right: false,
-    bottom: false,
-    width: 248,
-    inspector: 268,
-    height: 145,
-    split: 50,
-    autoOpenDiagnostics: true,
     listView: 'auto',
     defaultSort: 'Изменено',
     sortDescending: true,
     autosaveDelay: 400,
-    showQuick: false,
-    showStatus: true,
-    diagnosticsTab: 'Запуски',
 };
-
-export const layoutKeys = ['left', 'right', 'bottom', 'width', 'inspector', 'height', 'split'] as const;
 
 const storageKey = 'geocontext.settings.v1';
 const legacyLayoutKey = 'geocontext.layout.v1';
@@ -94,8 +66,6 @@ export function normalizeSettings(raw: unknown, base: Settings = settingsDefault
     const density = integer(source.density, 0, 2, base.density) as Settings['density'];
     const listView = source.listView === 'auto' || source.listView === 'table' || source.listView === 'cards'
         ? source.listView : base.listView;
-    const diagnosticsTab = diagnosticsTabs.includes(source.diagnosticsTab as DiagnosticsTab)
-        ? source.diagnosticsTab as DiagnosticsTab : base.diagnosticsTab;
     const sort = typeof source.defaultSort === 'string' && sortOptions.includes(source.defaultSort as typeof sortOptions[number])
         ? source.defaultSort : base.defaultSort;
     return {
@@ -105,22 +75,10 @@ export function normalizeSettings(raw: unknown, base: Settings = settingsDefault
         fontSize: integer(source.fontSize, 11, 18, base.fontSize),
         radius: integer(source.radius, 0, 10, base.radius),
         reducedMotion: flag(source.reducedMotion, base.reducedMotion),
-        toolbarLabels: flag(source.toolbarLabels, base.toolbarLabels),
-        left: flag(source.left, base.left),
-        right: flag(source.right, base.right),
-        bottom: flag(source.bottom, base.bottom),
-        width: integer(source.width, 210, 480, base.width),
-        inspector: integer(source.inspector, 235, 480, base.inspector),
-        height: integer(source.height, 85, 360, base.height),
-        split: integer(source.split, 25, 75, base.split),
-        autoOpenDiagnostics: flag(source.autoOpenDiagnostics, base.autoOpenDiagnostics),
         listView,
         defaultSort: sort,
         sortDescending: flag(source.sortDescending, base.sortDescending),
         autosaveDelay: integer(source.autosaveDelay, 150, 1500, base.autosaveDelay),
-        showQuick: flag(source.showQuick, base.showQuick),
-        showStatus: flag(source.showStatus, base.showStatus),
-        diagnosticsTab,
     };
 }
 
@@ -155,16 +113,6 @@ watch(settings, () => {
 export function resetSettings() {
     Object.assign(settings, settingsDefaults);
     void settingsSaved.value;
-}
-
-export function resetLayoutSettings() {
-    settings.left = settingsDefaults.left;
-    settings.right = settingsDefaults.right;
-    settings.bottom = settingsDefaults.bottom;
-    settings.width = settingsDefaults.width;
-    settings.inspector = settingsDefaults.inspector;
-    settings.height = settingsDefaults.height;
-    settings.split = settingsDefaults.split;
 }
 
 function rgb(color: string) {
@@ -321,7 +269,6 @@ export function useAppearance() {
         root.style.setProperty('--primary-soft', mixHex(primary, palette.panel, .86));
         root.style.setProperty('--primary-soft-strong', mixHex(primary, palette.panel, .74));
         root.style.setProperty('--primary-on', onColor(primary));
-        root.style.setProperty('--footer-bg', mixHex(primary, '#0b1512', .42));
         root.style.setProperty('--radius', settings.radius + 'px');
         root.style.setProperty('--base-font', settings.fontSize + 'px');
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.bg);

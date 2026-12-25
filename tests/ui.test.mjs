@@ -34,27 +34,27 @@ test('Interface avoids decorative dot, arrow and symbol glyphs', async () => {
     assert.deepEqual(hits, []);
 });
 
-test('Settings normalize values, clamp ranges and migrate old preferences', () => {
+test('Settings normalize values, ignore removed panel fields and migrate old preferences', () => {
     const custom = normalizeSettings({
-        theme: 'neon', primary: 'red', density: 9, fontSize: 99, radius: -5, width: 1,
-        inspector: 999, height: 9999, listView: 'grid', autosaveDelay: 1, diagnosticsTab: 'Панель',
-        defaultSort: 'Случайно', left: false, toolbarLabels: false, showStatus: 'нет',
+        theme: 'neon', primary: 'red', density: 9, fontSize: 99, radius: -5,
+        listView: 'grid', autosaveDelay: 1, defaultSort: 'Случайно', reducedMotion: 'да',
+        left: false, right: true, bottom: true, width: 1, inspector: 999, height: 9999,
+        diagnosticsTab: 'Панель', toolbarLabels: false, showStatus: 'нет', showQuick: true,
+        autoOpenDiagnostics: true,
     });
     assert.equal(custom.theme, settingsDefaults.theme);
     assert.equal(custom.primary, settingsDefaults.primary);
     assert.equal(custom.density, 2);
     assert.equal(custom.fontSize, 18);
     assert.equal(custom.radius, 0);
-    assert.equal(custom.width, 210);
-    assert.equal(custom.inspector, 480);
-    assert.equal(custom.height, 360);
     assert.equal(custom.listView, settingsDefaults.listView);
     assert.equal(custom.autosaveDelay, 150);
-    assert.equal(custom.diagnosticsTab, settingsDefaults.diagnosticsTab);
     assert.equal(custom.defaultSort, settingsDefaults.defaultSort);
-    assert.equal(custom.left, false);
-    assert.equal(custom.toolbarLabels, false);
-    assert.equal(custom.showStatus, settingsDefaults.showStatus);
+    assert.equal(custom.reducedMotion, settingsDefaults.reducedMotion);
+    for (const removed of ['left', 'right', 'bottom', 'width', 'inspector', 'height',
+        'diagnosticsTab', 'toolbarLabels', 'showStatus', 'showQuick', 'autoOpenDiagnostics']) {
+        assert.equal(removed in custom, false, removed + ' должно быть удалено');
+    }
 
     const map = new Map([
         ['geocontext.layout.v1', JSON.stringify({ left: false, width: 300, density: 2 })],
@@ -62,11 +62,11 @@ test('Settings normalize values, clamp ranges and migrate old preferences', () =
     ]);
     const storage = { getItem: key => map.get(key) ?? null, setItem() {}, removeItem() {} };
     const migrated = readSettings(storage);
-    assert.equal(migrated.left, false);
-    assert.equal(migrated.width, 300);
     assert.equal(migrated.density, 2);
     assert.equal(migrated.listView, 'cards');
     assert.equal(migrated.primary, settingsDefaults.primary);
+    assert.equal('left' in migrated, false);
+    assert.equal('width' in migrated, false);
 
     const viewOnly = new Map([['geocontext.list.view', 'Таблица']]);
     const fromView = readSettings({ getItem: key => viewOnly.get(key) ?? null, setItem() {}, removeItem() {} });

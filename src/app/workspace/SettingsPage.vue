@@ -3,11 +3,10 @@ import { computed, ref, watch } from 'vue';
 import { NButton } from 'naive-ui';
 import Icon from '../../shared/Icon.vue';
 import {
-    colorPresets, diagnosticsTabs, resetSettings, settings, sortOptions,
+    colorPresets, resetSettings, settings, sortOptions,
     type ListView, type ThemeMode,
 } from '../../shared/settings.ts';
 
-const emit = defineEmits<{ resetLayout: [] }>();
 const hexDraft = ref(settings.primary);
 const themes: { value: ThemeMode; label: string; hint: string; icon: 'sun' | 'moon' | 'monitor' }[] = [
     { value: 'light', label: 'Светлая', hint: 'Для дневной работы', icon: 'sun' },
@@ -32,7 +31,6 @@ function setHex() {
 }
 function reset() {
     resetSettings();
-    emit('resetLayout');
 }
 </script>
 
@@ -43,7 +41,7 @@ function reset() {
                 <div>
                     <span class="settings-page__eyebrow">Оформление и рабочее место</span>
                     <h1>Настройки</h1>
-                    <p>Выберите тему, цвет и удобное расположение панелей. Изменения применяются сразу и сохраняются автоматически.</p>
+                    <p>Выберите тему, цвет и удобный размер интерфейса. Изменения применяются сразу и сохраняются автоматически.</p>
                 </div>
                 <router-link to="/" class="small-btn">
                     <Icon name="chevron-left" :size="13" />К исследованиям
@@ -118,48 +116,11 @@ function reset() {
                         </div>
                     </section>
 
-                    <section class="settings-card" aria-labelledby="settings-layout-title">
-                        <div class="settings-card__head">
-                            <div>
-                                <h2 id="settings-layout-title">Рабочее пространство</h2>
-                                <p>Лишние панели можно скрыть. Их всегда можно вернуть.</p>
-                            </div>
-                            <n-button size="small" @click="emit('resetLayout')">
-                                <template #icon><Icon name="rotate-ccw" /></template>
-                                Сбросить панели
-                            </n-button>
-                        </div>
-
-                        <div class="switch-list">
-                            <label class="switch-row">
-                                <span>
-                                    <strong>Проводник слева</strong>
-                                    <small>Дерево исследований и материалов</small>
-                                </span>
-                                <span class="switch"><input v-model="settings.left" type="checkbox" /><i></i></span>
-                            </label>
-                            <label class="switch-row">
-                                <span>
-                                    <strong>Свойства справа</strong>
-                                    <small>Подробности выбранного объекта</small>
-                                </span>
-                                <span class="switch"><input v-model="settings.right" type="checkbox" /><i></i></span>
-                            </label>
-                            <label class="switch-row">
-                                <span>
-                                    <strong>Диагностика снизу</strong>
-                                    <small>Журнал, запуски и ошибки</small>
-                                </span>
-                                <span class="switch"><input v-model="settings.bottom" type="checkbox" /><i></i></span>
-                            </label>
-                        </div>
-                    </section>
-
                     <details class="settings-advanced">
                         <summary>
                             <span>
                                 <strong>Дополнительные настройки</strong>
-                                <small>Размеры, поведение списков и диагностика</small>
+                                <small>Текст, списки и анимация</small>
                             </span>
                             <Icon name="chevron-down" :size="16" />
                         </summary>
@@ -195,58 +156,12 @@ function reset() {
                                         <option v-for="item in sortOptions" :key="item" :value="item">{{ item }}</option>
                                     </select>
                                 </label>
-                                <label class="settings-select">
-                                    <span>Раздел диагностики</span>
-                                    <select v-model="settings.diagnosticsTab" aria-label="Раздел диагностики">
-                                        <option v-for="item in diagnosticsTabs" :key="item" :value="item">{{ item }}</option>
-                                    </select>
-                                </label>
-                                <label class="settings-select">
-                                    <span>Ширина проводника</span>
-                                    <span class="settings-select__range">
-                                        <input v-model.number="settings.width" class="settings-range" type="range"
-                                            min="210" max="480" step="2" aria-label="Ширина проводника" />
-                                        <output>{{ settings.width }} px</output>
-                                    </span>
-                                </label>
-                                <label class="settings-select">
-                                    <span>Ширина свойств</span>
-                                    <span class="settings-select__range">
-                                        <input v-model.number="settings.inspector" class="settings-range" type="range"
-                                            min="235" max="480" step="2" aria-label="Ширина свойств" />
-                                        <output>{{ settings.inspector }} px</output>
-                                    </span>
-                                </label>
-                                <label class="settings-select">
-                                    <span>Высота диагностики</span>
-                                    <span class="settings-select__range">
-                                        <input v-model.number="settings.height" class="settings-range" type="range"
-                                            min="85" max="360" step="5" aria-label="Высота диагностики" />
-                                        <output>{{ settings.height }} px</output>
-                                    </span>
-                                </label>
                             </div>
 
                             <div class="switch-list switch-list--compact">
                                 <label class="switch-row">
                                     <span><strong>Сортировать по убыванию</strong><small>Сначала новые и большие значения</small></span>
                                     <span class="switch"><input v-model="settings.sortDescending" type="checkbox" /><i></i></span>
-                                </label>
-                                <label class="switch-row">
-                                    <span><strong>Текстовые подписи на панели инструментов</strong><small>Показывать названия рядом со значками</small></span>
-                                    <span class="switch"><input v-model="settings.toolbarLabels" type="checkbox" /><i></i></span>
-                                </label>
-                                <label class="switch-row">
-                                    <span><strong>Команды быстрого доступа</strong><small>Дополнительная строка под меню</small></span>
-                                    <span class="switch"><input v-model="settings.showQuick" type="checkbox" /><i></i></span>
-                                </label>
-                                <label class="switch-row">
-                                    <span><strong>Строка состояния</strong><small>Подключение и активный объект внизу</small></span>
-                                    <span class="switch"><input v-model="settings.showStatus" type="checkbox" /><i></i></span>
-                                </label>
-                                <label class="switch-row">
-                                    <span><strong>Открывать диагностику при ошибке</strong><small>Показывать журнал сразу при сбое</small></span>
-                                    <span class="switch"><input v-model="settings.autoOpenDiagnostics" type="checkbox" /><i></i></span>
                                 </label>
                                 <label class="switch-row">
                                     <span><strong>Уменьшить анимацию</strong><small>Отключить плавные переходы</small></span>

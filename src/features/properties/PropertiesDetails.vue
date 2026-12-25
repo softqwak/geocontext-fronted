@@ -4,8 +4,8 @@ import type { GeoContextApi } from '../../api/api.ts';
 import { dateLabel, indexLabels, type Material, type VersionRef } from '../../api/contract.ts';
 import { agentOf, materialKindLabels, rightLabels, type ResearchStudy } from '../../api/research-model.ts';
 import CopyableId from '../../shared/CopyableId.vue';
-import AuthorChip from '../../features/research/AuthorChip.vue';
-import PolicyBadge from '../../features/research/PolicyBadge.vue';
+import AuthorChip from '../research/AuthorChip.vue';
+import PolicyBadge from '../research/PolicyBadge.vue';
 
 const props = defineProps<{
     api: GeoContextApi;
@@ -76,6 +76,11 @@ watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) 
                 <router-link v-for="study in usingStudies" :key="study.id" :to="'/research/' + study.id">{{ study.title }}</router-link>
                 <small v-if="!usingStudies.length">Материал пока не привязан к вопросам.</small>
             </details>
+            <div v-if="selectedMaterial" class="properties-links">
+                <router-link :to="{ name: 'material', params: { id: source.id, version: source.version } }" class="small-btn">
+                    Открыть материал
+                </router-link>
+            </div>
         </template>
         <template v-else-if="item">
             <details open>
@@ -154,7 +159,12 @@ watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) 
                     </template>
                 </dl>
             </details>
+            <div class="properties-links">
+                <router-link :to="{ name: 'editor', params: { id: item.id } }" class="small-btn">Открыть исследование</router-link>
+                <router-link v-if="item.latestSuccessfulRunId" class="small-btn"
+                    :to="{ name: 'result', params: { id: item.id, run: item.latestSuccessfulRunId } }">Открыть утверждение</router-link>
+            </div>
         </template>
-        <p v-else>Выберите строку исследования или откройте материал.</p>
+        <p v-else class="page-empty">Выберите исследование или материал, чтобы посмотреть свойства.</p>
     </div>
 </template>

@@ -1,0 +1,71 @@
+/* Shared visual polish for the single-page shell */
+body {
+    background:
+        radial-gradient(1200px 400px at 50% -180px, color-mix(in srgb, var(--primary) 8%, transparent), transparent 70%),
+        var(--bg);
+}
+.demo {
+    padding: 2px 8px;
+    font-size: .8em;
+    letter-spacing: .02em;
+    border: 1px solid color-mix(in srgb, var(--warning-text) 25%, transparent);
+}
+button, .action, select, input:not([type=checkbox],[type=file],[type=range],[type=color],.n-input__input-el,.n-base-selection-input__input) {
+    border-radius: 6px;
+    border-color: color-mix(in srgb, var(--line) 82%, var(--muted));
+}
+input[type=search] {
+    background-image: none;
+    padding-inline: 9px;
+}
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+    outline-offset: 1px;
+}
+.status-pill {
+    padding: 2px 8px;
+    font-size: .79em;
+    letter-spacing: .005em;
+}
+.study-card {
+    border-radius: 10px;
+    padding: 14px;
+    gap: 10px;
+    box-shadow: 0 1px 2px rgb(16 40 34 / 4%);
+}
+.study-card:hover {
+    box-shadow: 0 10px 26px rgb(16 40 34 / 10%);
+    transform: translateY(-1px);
+}
+.card-title .study-title { font-size: 1.06em; letter-spacing: -.01em; }
+.card-action, .small-btn {
+    border-radius: 7px;
+    min-height: 27px;
+    padding: 3px 9px;
+    font-weight: 550;
+}
+.small-btn--primary {
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.card-action.primary { box-shadow: 0 3px 9px color-mix(in srgb, var(--primary) 22%, transparent); }
+.catalog-tools, .tools {
+    padding: 9px 12px;
+    gap: 8px;
+    background: color-mix(in srgb, var(--panel) 95%, var(--surface));
+}
+.tools h2 { letter-spacing: -.01em; }
+.cards { background: var(--bg); gap: 14px; padding: 14px; }
+.account { padding: 20px 20px 32px; gap: 16px; max-width: 1180px; }
+.account-header h1 { font-size: 1.6em; letter-spacing: -.02em; }
+.account-tabs { border-radius: 10px; padding: 5px; background: var(--surface); }
+.account-tabs button { border-radius: 7px; padding: 6px 12px; }
+.account-card, .account-chart {
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: 0 1px 2px rgb(16 40 34 / 4%);
+}
+.account-card { padding: 14px; }
+.account-card strong { font-size: 1.55em; letter-spacing: -.02em; }
+.n-modal .n-card { border-radius: 12px; }
+.n-popover { border-radius: 10px; }

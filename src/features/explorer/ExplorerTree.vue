@@ -3,9 +3,9 @@ import { computed, ref } from 'vue';
 import type { Material, VersionRef } from '../../api/contract.ts';
 import type { GeoContextApi } from '../../api/api.ts';
 import type { ResearchStudy } from '../../api/research-model.ts';
-import MaterialActions from '../../features/library/MaterialActions.vue';
+import MaterialActions from '../library/MaterialActions.vue';
 import Actions from '../../shared/Actions.vue';
-import { resolveResearchActions, type ResearchActionId } from '../../features/research/actions.ts';
+import { resolveResearchActions, type ResearchActionId } from '../research/actions.ts';
 
 const props = defineProps<{
     api: GeoContextApi;
@@ -32,7 +32,6 @@ const groups = computed(() => ['Исследования', 'Избранное',
         && (label !== 'Избранное' || study.favorite)
         && (match(study.title) || study.questions.some(question => match(question.text)) || match(materialsText(study)))),
 })));
-const name = (key: VersionRef) => props.materials.find(m => m.key.id === key.id)?.name ?? key.id;
 const menus = new Map<string, InstanceType<typeof Actions>>();
 const menuIds: ResearchActionId[] = ['open', 'properties', 'map', 'runs', 'report', 'rename', 'duplicate',
     'favorite', 'archive', 'materials', 'export', 'delete'];
@@ -54,8 +53,11 @@ function menu(study: ResearchStudy) {
 </script>
 
 <template>
-    <div class="tree">
-        <input v-model="query" type="search" placeholder="Фильтр" aria-label="Фильтр проводника" />
+    <div class="tree explorer-tree">
+        <label class="explorer-filter">
+            <span>Фильтр</span>
+            <input v-model="query" type="search" placeholder="Исследования и материалы" aria-label="Фильтр проводника" />
+        </label>
         <details v-for="group in groups" :key="group.label" :open="!!query || group.label === 'Исследования'">
             <summary>
                 <button :title="group.label" @click="emit('filter', group.label)">
