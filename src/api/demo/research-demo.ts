@@ -9,8 +9,8 @@ import {
     agentFromDid, buildStatementProposal, cloneAuthor, cloneMaterial, clonePolicy, cloneQuestion,
     cloneSignature, cloneStatement, cloneStatementContext, cloneStatementSource, cloneStudy, computeStatementFreshness,
     confidencePercent, currentSignature, fullPermissions, issuesFromFieldErrors,
-    readinessIssues, runsNewestFirst, statementResultKeyId, statementSourceFromReport,
-    type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty,
+    parseVersionValue, readinessIssues, runsNewestFirst, sameVersion, statementResultKeyId, statementSourceFromReport,
+    type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty, type VersionValue,
     type CreateStudyInput, type DivergenceView, type MaterialContent, type MaterialKind,
     type MaterialVersion, type Permissions, type Policy, type PolicyDraft, type PolicyOrigin,
     type ProposeStatementInput, type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
@@ -63,7 +63,23 @@ function hash64(text: string) {
     return result.slice(0, 64);
 }
 
-function makeSignature(signerDid: string, role: SignatureRole, at: string, version: number, payload: string): Signature {
+function sameVersionText(first: VersionValue, second: VersionValue) {
+    return sameVersion(first, second);
+}
+
+function newVersion(): string {
+    return crypto.randomUUID();
+}
+
+function latestByChain<T extends { version: VersionValue; previous?: Address | null; createdAt?: string; updatedAt?: string }>(items: T[]): T | undefined {
+    if (!items.length) return undefined;
+    const referenced = new Set(items.filter(item => item.previous).map(item => String(item.previous!.version)));
+    const roots = items.filter(item => !referenced.has(String(item.version)));
+    const pool = roots.length ? roots : items;
+    return [...pool].sort((a, b) => String(b.updatedAt ?? b.createdAt ?? '').localeCompare(String(a.updatedAt ?? a.createdAt ?? '')))[0];
+}
+
+function makeSignature(signerDid: string, role: SignatureRole, at: string, version: VersionValue, payload: string): Signature {
     const payloadHash = hash64([signerDid, role, version, payload, at].join('|'));
     const scheme = signerDid.startsWith('did:cybercore:') ? 'did:cybercore' as const : 'session-attested' as const;
     return {
@@ -112,7 +128,7 @@ function ownRights(): Rights {
 
 function makeAuthor(
     did: string, role: 'author' | 'coauthor', at: string,
-    firstVersion = 1, origin: 'signature' | 'inherited' = 'signature',
+    firstVersion: VersionValue = 1, origin: 'signature' | 'inherited' = 'signature',
     from?: Address | null,
 ): Author {
     return {
@@ -130,11 +146,18 @@ function projectAuthor(author: Author): Author {
     return refreshNames(cloneAuthor(author));
 }
 
+function materialHistory(db: Database, id: string) {
+    return db.materials.filter(item => item.id === id);
+}
+
+function latestMaterialOf(db: Database, id: string) {
+    return latestByChain(materialHistory(db, id));
+}
+
 function projectMaterial(db: Database, material: MaterialVersion, me: AgentRef): MaterialVersion {
     const copyMaterial = cloneMaterial(material);
-    copyMaterial.latestVersion = db.materials
-        .filter(item => item.id === material.id)
-        .reduce((max, item) => Math.max(max, item.version), material.version);
+    const latest = latestMaterialOf(db, material.id);
+    copyMaterial.latestVersion = latest?.version ?? material.version;
     copyMaterial.author = { ...copyMaterial.author, name: copyMaterial.author.name || names.get(copyMaterial.author.did) || copyMaterial.author.did };
     copyMaterial.authors = copyMaterial.authors.map(projectAuthor);
     copyMaterial.rights = rightsFor(copyMaterial.homeDid, me, copyMaterial.policy);
@@ -145,7 +168,7 @@ function projectQuestion(db: Database, question: ResearchQuestion, me: AgentRef)
     const result = cloneQuestion(question);
     result.authors = result.authors.map(projectAuthor);
     result.materials = result.materials.map(material => {
-        const stored = db.materials.find(item => item.id === material.id && item.version === material.version);
+        const stored = db.materials.find(item => item.id === material.id && sameVersionText(item.version, material.version));
         return stored ? projectMaterial(db, stored, me) : projectMaterial(db, material, me);
     });
     result.rights = rightsFor(question.homeDid, me, question.policy);
@@ -176,12 +199,8 @@ function projectTemplate(db: Database, template: ResearchTemplate, me: AgentRef)
     return result;
 }
 
-function maxVersion(db: Database, id: string) {
-    return db.materials.filter(item => item.id === id).reduce((max, item) => Math.max(max, item.version), 1);
-}
-
 function storedMaterial(db: Database, ref: Address): StoredMaterial {
-    const found = db.materials.find(item => item.id === ref.id && item.version === ref.version);
+    const found = db.materials.find(item => item.id === ref.id && sameVersionText(item.version, ref.version));
     if (!found) throw new ApiError(404, 'not_found');
     return found;
 }
@@ -190,14 +209,19 @@ function latestMaterials(db: Database, filter: (material: StoredMaterial) => boo
     const latest = new Map<string, StoredMaterial>();
     for (const material of db.materials) {
         if (!filter(material)) continue;
-        const previous = latest.get(material.id);
-        if (!previous || previous.version < material.version) latest.set(material.id, material);
+        const current = latest.get(material.id);
+        if (!current) {
+            latest.set(material.id, material);
+            continue;
+        }
+        const candidate = latestByChain(materialHistory(db, material.id));
+        if (candidate && sameVersionText(candidate.version, material.version)) latest.set(material.id, material);
     }
     return [...latest.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 function exampleMaterial(input: {
-    id: string; version: number; title: string; kind: MaterialKind; author: AgentRef;
+    id: string; version: VersionValue; title: string; kind: MaterialKind; author: AgentRef;
     policy: Policy; content: MaterialContent; createdAt: string; indexStatus?: MaterialVersion['indexStatus'];
 }): StoredMaterial {
     const signature = makeSignature(input.author.did, 'author', input.createdAt, input.version, input.title);
@@ -208,14 +232,15 @@ function exampleMaterial(input: {
         indexStatus: input.indexStatus,
         createdAt: input.createdAt,
         author: { ...input.author },
-        authors: [makeAuthor(input.author.did, 'author', input.createdAt)],
+        authors: [makeAuthor(input.author.did, 'author', input.createdAt, input.version)],
         editorDid: null,
         signatures: [signature],
         policy: clonePolicy(input.policy),
         rights: makeRights(input.policy.permissions, input.policy.authorDid === input.author.did ? 'author' : 'policy'),
         status: 'signed',
         etag: '"' + hash64(input.id + ':' + input.version) + '"',
-        previous: input.version > 1 ? { id: input.id, version: input.version - 1 } : null,
+        previous: typeof input.version === 'number' && input.version > 1
+            ? { id: input.id, version: input.version - 1 } : null,
         derivedFrom: null,
         hasGeometry: input.kind === 'geojson',
         content: copy(input.content),
@@ -223,7 +248,7 @@ function exampleMaterial(input: {
 }
 
 function exampleQuestion(input: {
-    id: string; version: number; homeDid: string; text: string; authors: Author[];
+    id: string; version: VersionValue; homeDid: string; text: string; authors: Author[];
     signatures: Signature[]; policy: Policy; materials: MaterialVersion[];
     statements?: StatementContext[];
     editorDid?: string | null; origin?: ResearchQuestion['origin']; derivedFrom?: Address | null;
@@ -238,7 +263,8 @@ function exampleQuestion(input: {
         policy: clonePolicy(input.policy),
         rights: makeRights(input.policy.permissions, input.homeDid === input.policy.authorDid ? 'author' : 'policy'),
         status: 'signed',
-        previous: input.version > 1 ? { id: input.id, version: input.version - 1 } : null,
+        previous: typeof input.version === 'number' && input.version > 1
+            ? { id: input.id, version: input.version - 1 } : null,
         derivedFrom: input.derivedFrom ?? null,
         etag: '"' + hash64(input.id + ':' + input.version) + '"',
         origin: input.origin,
@@ -571,24 +597,15 @@ function examples(): Database {
             { kind: 'derived', from: { id: 'tpl-standard', version: 2 } }),
         materials: [mat('doc-zoning', 2), mat('geo-park')], createdAt: day(7),
     });
-    const tplQ2 = exampleQuestion({
-        id: 'q-tpl-2', version: 1, homeDid: ME.did,
-        text: 'Какие документы нужны для согласования?',
-        authors: [makeAuthor(ME.did, 'author', day(7))],
-        signatures: [makeSignature(ME.did, 'author', day(7), 1, 'q-tpl-2')],
-        policy: makePolicy('pol-q-tpl-2', openPermissions(), ME.did, day(7),
-            { kind: 'derived', from: { id: 'tpl-standard', version: 2 } }),
-        materials: [mat('doc-plan')], createdAt: day(7),
-    });
     const template: ResearchTemplate = {
         id: 'tpl-standard', version: 2, homeDid: ME.did,
         title: 'Городской регламент',
         description: 'Каркас для проверки ограничений участка и состава согласований.',
-        questions: [tplQ1, tplQ2],
+        questions: [tplQ1],
         policy: clonePolicy(templatePolicy), rights: ownRights(),
         authors: [makeAuthor(ME.did, 'author', day(7))],
         signatures: [makeSignature(ME.did, 'author', day(7), 2, 'tpl-standard')],
-        createdAt: day(7), updatedAt: day(7), questionCount: 2, materialCount: 3,
+        createdAt: day(7), updatedAt: day(7), questionCount: 1, materialCount: 2,
         derivedFrom: null,
     };
 
@@ -859,7 +876,7 @@ function samePermissions(a: Permissions, b: Permissions) {
 }
 
 function sameRefs(a: Address[], b: Address[]) {
-    return a.length === b.length && a.every((item, index) => item.id === b[index].id && item.version === b[index].version);
+    return a.length === b.length && a.every((item, index) => item.id === b[index].id && sameVersionText(item.version, b[index].version));
 }
 
 function nextPolicyId(prefix: string) {
@@ -876,7 +893,7 @@ function bindPolicy(policy: Policy, authorDid: string, fixedAt: string | null): 
 
 function signQuestion(
     question: ResearchQuestion, text: string, materials: MaterialVersion[], policy: Policy,
-    signerDid: string, role: SignatureRole, at: string, version: number,
+    signerDid: string, role: SignatureRole, at: string, version: VersionValue,
     statements?: StatementContext[],
 ): ResearchQuestion {
     const existingAuthors = question.authors.map(cloneAuthor);
@@ -895,7 +912,7 @@ function signQuestion(
             makeSignature(signerDid, role, at, version, text + ':' + question.id)],
         status: 'signed',
         etag: '"' + hash64(question.id + ':' + version + ':' + text) + '"',
-        previous: question.version >= 1 ? { id: question.id, version: question.version } : question.previous,
+        previous: { id: question.id, version: question.version },
         rights: makeRights(policy.permissions, 'policy'),
     };
 }
@@ -929,26 +946,28 @@ export function createDemoResearchApi(
         const at = epoch();
         const researchId = crypto.randomUUID();
         const questionId = crypto.randomUUID();
+        const researchVersion = newVersion();
+        const questionVersion = newVersion();
         const policy = makePolicy(nextPolicyId('pol'), { view: true, use: true, derive: false, supplement: false },
             me.did, at, { kind: 'author_default' });
         const questionPolicy = makePolicy(nextPolicyId('pol-q'), policy.permissions, me.did, at,
-            { kind: 'inherited', from: { id: researchId, version: 1 } });
+            { kind: 'inherited', from: { id: researchId, version: researchVersion } });
         const question = exampleQuestion({
-            id: questionId, version: 1, homeDid: me.did, text: '',
-            authors: [makeAuthor(me.did, 'author', at)],
-            signatures: [makeSignature(me.did, 'author', at, 1, 'empty-question')],
+            id: questionId, version: questionVersion, homeDid: me.did, text: '',
+            authors: [makeAuthor(me.did, 'author', at, questionVersion)],
+            signatures: [makeSignature(me.did, 'author', at, questionVersion, 'empty-question')],
             policy: questionPolicy, materials: [], createdAt: at,
         });
         const study: ResearchStudy = {
-            id: researchId, version: 1, title: title ?? '',
+            id: researchId, version: researchVersion, title: title ?? '',
             questions: [question],
             policy, rights: ownRights(),
-            authors: [makeAuthor(me.did, 'author', at)],
+            authors: [makeAuthor(me.did, 'author', at, researchVersion)],
             editorDid: null,
-            signatures: [makeSignature(me.did, 'author', at, 1, 'empty-research')],
+            signatures: [makeSignature(me.did, 'author', at, researchVersion, 'empty-research')],
             status: 'signed', createdAt: at, updatedAt: at,
-            previous: null, derivedFrom: null, links: [{ id: questionId, version: 1 }],
-            etag: '"' + hash64(researchId + ':1') + '"',
+            previous: null, derivedFrom: null, links: [{ id: questionId, version: questionVersion }],
+            etag: '"' + hash64(researchId + ':' + researchVersion) + '"',
             homeDid: me.did, owner: { ...me }, owned: true, favorite: false, archived: false,
             latestSuccessfulRunId: null, origin: { kind: 'empty' },
         };
@@ -962,15 +981,16 @@ export function createDemoResearchApi(
         return questions.map(question => {
             const copied = cloneQuestion(question);
             const oldAddress: Address = { id: question.id, version: question.version };
+            const version = newVersion();
             copied.id = crypto.randomUUID();
             copied.homeDid = me.did;
-            copied.version = 1;
+            copied.version = version;
             copied.previous = null;
             copied.derivedFrom = oldAddress;
-            copied.etag = '"' + hash64(copied.id + ':1') + '"';
-            copied.authors = copied.authors.map(author => makeAuthor(author.did, author.role, at, 1, 'inherited', oldAddress));
+            copied.etag = '"' + hash64(copied.id + ':' + version) + '"';
+            copied.authors = copied.authors.map(author => makeAuthor(author.did, author.role, at, version, 'inherited', oldAddress));
             if (!copied.authors.some(author => author.did === me.did)) {
-                copied.authors.push(makeAuthor(me.did, 'coauthor', at, 1));
+                copied.authors.push(makeAuthor(me.did, 'coauthor', at, version));
             } else {
                 const existing = copied.authors.find(author => author.did === me.did);
                 if (existing) existing.role = 'author';
@@ -982,20 +1002,22 @@ export function createDemoResearchApi(
                 fixedAt: at,
             };
             copied.signatures = [...copied.signatures.map(signature => ({ ...signature })),
-                makeSignature(me.did, copied.authors.length === 1 ? 'author' : 'coauthor', at, 1, copied.id)];
+                makeSignature(me.did, copied.authors.length === 1 ? 'author' : 'coauthor', at, version, copied.id)];
             copied.materials = copied.materials.map(material => {
                 const next = cloneMaterial(material);
+                const materialVersion = newVersion();
+                const oldMaterial: Address = { id: material.id, version: material.version };
                 next.id = crypto.randomUUID();
                 next.homeDid = me.did;
-                next.version = 1;
-                next.latestVersion = 1;
+                next.version = materialVersion;
+                next.latestVersion = materialVersion;
                 next.previous = null;
-                next.derivedFrom = { id: material.id, version: material.version };
-                next.authors = next.authors.map(author => makeAuthor(author.did, author.role, at, 1, 'inherited', { id: material.id, version: material.version }));
-                if (!next.authors.some(author => author.did === me.did)) next.authors.push(makeAuthor(me.did, 'coauthor', at, 1));
-                next.policy = { ...clonePolicy(next.policy), origin: { kind: 'derived', from: { id: material.id, version: material.version } }, fixed: true, fixedAt: at };
-                next.signatures = [makeSignature(me.did, 'author', at, 1, next.id + ':' + next.name)];
-                next.etag = '"' + hash64(next.id + ':1') + '"';
+                next.derivedFrom = oldMaterial;
+                next.authors = next.authors.map(author => makeAuthor(author.did, author.role, at, materialVersion, 'inherited', oldMaterial));
+                if (!next.authors.some(author => author.did === me.did)) next.authors.push(makeAuthor(me.did, 'coauthor', at, materialVersion));
+                next.policy = { ...clonePolicy(next.policy), origin: { kind: 'derived', from: oldMaterial }, fixed: true, fixedAt: at };
+                next.signatures = [makeSignature(me.did, 'author', at, materialVersion, next.id + ':' + next.name)];
+                next.etag = '"' + hash64(next.id + ':' + materialVersion) + '"';
                 next.rights = ownRights();
                 const content: MaterialContent = {
                     kind: next.kind, title: next.name, mediaType: next.mediaType,
@@ -1014,9 +1036,10 @@ export function createDemoResearchApi(
         at: string, sourceAddress: Address,
     ): ResearchStudy {
         const id = crypto.randomUUID();
+        const version = newVersion();
         const questions = deriveComposition(db, me, source.questions, sourceAddress, source.title, at);
-        const authors = source.authors.map(author => makeAuthor(author.did, author.role, at, 1, 'inherited', sourceAddress));
-        if (!authors.some(author => author.did === me.did)) authors.push(makeAuthor(me.did, 'coauthor', at, 1));
+        const authors = source.authors.map(author => makeAuthor(author.did, author.role, at, version, 'inherited', sourceAddress));
+        if (!authors.some(author => author.did === me.did)) authors.push(makeAuthor(me.did, 'coauthor', at, version));
         else {
             const existing = authors.find(author => author.did === me.did);
             if (existing) existing.role = 'author';
@@ -1031,15 +1054,15 @@ export function createDemoResearchApi(
         };
         const baseTitle = kind === 'template' && 'description' in source ? source.title : source.title + ' (копия)';
         const study: ResearchStudy = {
-            id, version: 1, title: baseTitle,
+            id, version, title: baseTitle,
             questions,
             policy, rights: ownRights(),
             authors, editorDid: null,
-            signatures: [makeSignature(me.did, authors.length === 1 ? 'author' : 'coauthor', at, 1, id)],
+            signatures: [makeSignature(me.did, authors.length === 1 ? 'author' : 'coauthor', at, version, id)],
             status: 'signed', createdAt: at, updatedAt: at,
             previous: null, derivedFrom: sourceAddress,
             links: questions.map(question => ({ id: question.id, version: question.version })),
-            etag: '"' + hash64(id + ':1') + '"',
+            etag: '"' + hash64(id + ':' + version) + '"',
             homeDid: me.did, owner: { ...me }, owned: true, favorite: false, archived: false,
             latestSuccessfulRunId: null,
             origin: kind === 'template'
@@ -1056,6 +1079,9 @@ export function createDemoResearchApi(
         if (!editable) throw new ApiError(403, 'forbidden');
         if (!samePermissions(study.policy.permissions, input.policy.permissions) || study.policy.fixed !== input.policy.fixed) {
             throw new ApiError(422, 'policy_immutable');
+        }
+        if (input.questions.length !== 1) {
+            throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
         }
         const existing = new Map(study.questions.map(question => [question.id, question]));
         const inputIds = input.questions.map(question => question.id);
@@ -1078,15 +1104,18 @@ export function createDemoResearchApi(
                 return projectMaterial(db, stored, me);
             });
             if (!old) {
-                if (incoming.status === 'signed' && incoming.authors.length > 0) {
-                    questions.push({
-                        ...cloneQuestion(incoming),
-                        materials,
-                        homeDid: incoming.homeDid || me.did,
-                        rights: makeRights(incoming.policy.permissions, 'policy'),
-                    });
-                    continue;
+                if (incoming.origin?.sourceQuestionId && incoming.origin.sourceVersion) {
+                    const sourceQuestion = [
+                        ...db.counterpartyQuestions,
+                        ...db.studies.flatMap(item => item.questions),
+                    ].find(item => item.id === incoming.origin!.sourceQuestionId
+                        && sameVersionText(item.version, incoming.origin!.sourceVersion));
+                    if (sourceQuestion) {
+                        questions.push(projectQuestion(db, sourceQuestion, me));
+                        continue;
+                    }
                 }
+                const version = newVersion();
                 const basePolicy = incoming.policy?.permissions ? incoming.policy : study.policy;
                 const inherited = samePermissions(basePolicy.permissions, study.policy.permissions);
                 const policy = makePolicy(
@@ -1094,9 +1123,9 @@ export function createDemoResearchApi(
                     inherited ? { kind: 'inherited', from: { id: study.id, version: study.version } } : { kind: 'author_explicit', from: { id: study.id, version: study.version } },
                 );
                 const question = exampleQuestion({
-                    id: incoming.id || crypto.randomUUID(), version: 1, homeDid: me.did, text: incoming.text,
-                    authors: [makeAuthor(me.did, 'author', at)],
-                    signatures: [makeSignature(me.did, 'author', at, 1, incoming.text)],
+                    id: crypto.randomUUID(), version, homeDid: me.did, text: incoming.text,
+                    authors: [makeAuthor(me.did, 'author', at, version)],
+                    signatures: [makeSignature(me.did, 'author', at, version, incoming.text)],
                     policy, materials, statements: incoming.statements, createdAt: at,
                 });
                 questions.push(question);
@@ -1119,31 +1148,26 @@ export function createDemoResearchApi(
                 questions.push({ ...cloneQuestion(old), materials, rights: rightsFor(old.homeDid, me, old.policy) });
                 continue;
             }
-            const version = old.version + 1;
+            const version = newVersion();
             const role: SignatureRole = old.authors.some(author => author.did === me.did) ? 'author' : 'editor';
             const policy = clonePolicy(old.policy);
             const updated = signQuestion(old, incoming.text, materials, policy, me.did, role, at, version, newStatements);
             updated.rights = rightsFor(updated.homeDid, me, updated.policy);
             questions.push(updated);
         }
-        for (const removedQuestion of removed) {
-            if (!(removedQuestion.homeDid === me.did || removedQuestion.policy.permissions.supplement)) {
-                throw new ApiError(403, 'forbidden');
-            }
-        }
         const anyQuestionChanged = questions.some(question => {
             const old = existing.get(question.id);
-            return !old || old.version !== question.version;
+            return !old || !sameVersionText(old.version, question.version);
         });
         const changed = structural || anyQuestionChanged;
         if (!changed) {
             study.questions = questions.map(question => {
                 const old = existing.get(question.id);
-                return old && old.version === question.version ? old : question;
+                return old && sameVersionText(old.version, question.version) ? old : question;
             });
             return study;
         }
-        const version = study.version + 1;
+        const version = newVersion();
         const role: SignatureRole = study.authors.some(author => author.did === me.did) ? 'author' : 'editor';
         const updated: ResearchStudy = {
             ...study,
@@ -1167,7 +1191,7 @@ export function createDemoResearchApi(
     }
 
     function findRun(db: Database, ref: Address): ResearchRun {
-        const run = db.runs.find(item => item.id === ref.id && item.version === ref.version)
+        const run = db.runs.find(item => item.id === ref.id && sameVersionText(item.version, ref.version))
             ?? db.runs.find(item => item.id === ref.id);
         if (!run) throw new ApiError(404, 'not_found');
         return run;
@@ -1190,7 +1214,7 @@ export function createDemoResearchApi(
     function buildReport(db: Database, run: ResearchRun, at: string): ResearchReport {
         const answers: ReportAnswer[] = run.snapshot.questions.map(question => {
             const evidence: ReportEvidence[] = question.materials.flatMap(materialRef => {
-                const stored = db.materials.find(item => item.id === materialRef.id && item.version === materialRef.version);
+                const stored = db.materials.find(item => item.id === materialRef.id && sameVersionText(item.version, materialRef.version));
                 if (!stored) return [];
                 const fragment = stored.kind === 'geojson'
                     ? 'Геометрия слоя ' + stored.name + ', редакция ' + stored.version + ' (demo).'
@@ -1228,9 +1252,10 @@ export function createDemoResearchApi(
             };
         });
         const id = 'report-' + run.id;
-        const signature = makeSignature(run.executorDid, 'author', at, 1, id + '|' + run.researchVersion);
+        const reportVersion = newVersion();
+        const signature = makeSignature(run.executorDid, 'author', at, reportVersion, id + '|' + run.researchVersion);
         const report: ResearchReport = {
-            id, version: 1, homeDid: run.executorDid,
+            id, version: reportVersion, homeDid: run.executorDid,
             runId: run.id, run: { id: run.id, version: run.version },
             researchId: run.researchId, research: { id: run.researchId, version: run.researchVersion },
             researchTitle: run.snapshot.title, researchVersion: run.researchVersion,
@@ -1238,7 +1263,7 @@ export function createDemoResearchApi(
             executor: { ...run.executor }, executorDid: run.executorDid,
             signature, researchAuthors: run.snapshot.questions[0]?.authors.map(cloneAuthor) ?? [],
             summary: summarizeAnswers(answers), answers,
-            etag: '"' + hash64(id + ':1') + '"',
+            etag: '"' + hash64(id + ':' + reportVersion) + '"',
         };
         db.reports.unshift(report);
         return report;
@@ -1297,7 +1322,7 @@ export function createDemoResearchApi(
                 const key = evidence.material.id + ':' + evidence.material.version;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const stored = db.materials.find(item => item.id === evidence.material.id && item.version === evidence.material.version);
+                const stored = db.materials.find(item => item.id === evidence.material.id && sameVersionText(item.version, evidence.material.version));
                 if (!stored || stored.kind !== 'geojson' || !stored.content.geoJson) continue;
                 try {
                     features.push(...parseGeo(JSON.stringify(stored.content.geoJson)).features);
@@ -1309,21 +1334,23 @@ export function createDemoResearchApi(
 
     function statementByRef(db: Database, ref: Address | string): Statement {
         let id = '';
-        let version: number | undefined;
+        let version: VersionValue | undefined;
         if (typeof ref === 'string') {
-            const [rawId, rawVersion] = ref.split(':');
-            id = rawId;
-            if (rawVersion) version = Number(rawVersion);
+            const separator = ref.indexOf(':');
+            if (separator >= 0) {
+                id = ref.slice(0, separator);
+                version = parseVersionValue(ref.slice(separator + 1));
+            } else {
+                id = ref;
+            }
         } else {
             id = ref.id;
             version = ref.version;
         }
-        const versions = db.statements
-            .filter(item => item.id === id)
-            .sort((a, b) => b.version - a.version);
+        const versions = db.statements.filter(item => item.id === id);
         const found = version !== undefined
-            ? versions.find(item => item.version === version)
-            : versions[0];
+            ? versions.find(item => sameVersionText(item.version, version!))
+            : latestByChain(versions);
         if (!found) throw new ApiError(404, 'not_found');
         return found;
     }
@@ -1380,7 +1407,7 @@ export function createDemoResearchApi(
     function sourceFromReportFor(db: Database, report: ResearchReport, answer: ReportAnswer): StatementResultSource {
         const study = db.studies.find(item => item.id === report.researchId);
         const run = db.runs.find(item => item.id === report.runId
-            && (report.run?.version === undefined || item.version === report.run.version))
+            && (report.run?.version === undefined || sameVersionText(item.version, report.run.version)))
             ?? db.runs.find(item => item.id === report.runId);
         return statementSourceFromReport(report, answer, {
             researchPolicy: study?.policy,
@@ -1420,13 +1447,13 @@ export function createDemoResearchApi(
             if (seen.has(keyId)) continue;
             seen.add(keyId);
             const report = db.reports.find(item => item.runId === key.run.id
-                && (item.run?.version === undefined || item.run.version === key.run.version))
+                && (item.run?.version === undefined || sameVersionText(item.run.version, key.run.version)))
                 ?? db.reports.find(item => item.runId === key.run.id);
             if (!report) throw new ApiError(404, 'not_found');
             const study = db.studies.find(item => item.id === report.researchId);
             if (!study || !rightsFor(study.homeDid, me, study.policy).permissions.view) throw new ApiError(404, 'not_found');
             const answer = report.answers.find(item => item.question.id === key.question.id
-                && item.question.version === key.question.version)
+                && sameVersionText(item.question.version, key.question.version))
                 ?? report.answers.find(item => item.question.id === key.question.id);
             if (!answer) throw new ApiError(404, 'not_found');
             result.push(sourceFromReportFor(db, report, answer));
@@ -1453,10 +1480,8 @@ export function createDemoResearchApi(
         if (base && !statementAccessible(base, me)) throw new ApiError(404, 'not_found');
         let statement: Statement;
         if (base) {
-            const latest = db.statements
-                .filter(item => item.id === base.id)
-                .sort((a, b) => b.version - a.version)[0] ?? base;
-            const version = latest.version + 1;
+            const latest = latestByChain(db.statements.filter(item => item.id === base.id)) ?? base;
+            const version = newVersion();
             const authors = latest.authors.map(cloneAuthor);
             const alreadyAuthor = authors.some(author => author.did === me.did);
             if (!alreadyAuthor) authors.push(makeAuthor(me.did, 'coauthor', at, version));
@@ -1478,18 +1503,19 @@ export function createDemoResearchApi(
             };
         } else {
             const id = crypto.randomUUID();
+            const version = newVersion();
             const permissions = policyDraft?.permissions ? { ...policyDraft.permissions } : fullPermissions();
             const policy = makePolicy(nextPolicyId('pol-statement'), permissions, me.did, at, { kind: 'author_explicit' }, true);
             statement = {
                 id,
-                version: 1,
+                version,
                 homeDid: me.did,
                 title: proposal.title,
                 text: proposal.text,
                 results: sources,
-                authors: [makeAuthor(me.did, 'author', at, 1)],
+                authors: [makeAuthor(me.did, 'author', at, version)],
                 editorDid: null,
-                signatures: [makeSignature(me.did, 'author', at, 1, id + ':1:' + proposal.title)],
+                signatures: [makeSignature(me.did, 'author', at, version, id + ':' + version + ':' + proposal.title)],
                 policy,
                 rights: ownRights(),
                 status: 'signed',
@@ -1497,7 +1523,7 @@ export function createDemoResearchApi(
                 updatedAt: at,
                 previous: null,
                 derivedFrom: null,
-                etag: '"' + hash64(id + ':1:' + at) + '"',
+                etag: '"' + hash64(id + ':' + version + ':' + at) + '"',
             };
         }
         db.statements.push(statement);
@@ -1512,7 +1538,7 @@ export function createDemoResearchApi(
                 const key = evidence.material.id + ':' + evidence.material.version;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const stored = db.materials.find(item => item.id === evidence.material.id && item.version === evidence.material.version);
+                const stored = db.materials.find(item => item.id === evidence.material.id && sameVersionText(item.version, evidence.material.version));
                 if (!stored || stored.kind !== 'geojson' || !stored.content.geoJson) continue;
                 try {
                     features.push(...parseGeo(JSON.stringify(stored.content.geoJson)).features);
@@ -1522,12 +1548,12 @@ export function createDemoResearchApi(
         return { type: 'FeatureCollection', features };
     }
 
-    function currentPermissions(db: Database, objectId: string, version: number): Policy | undefined {
-        const study = db.studies.find(item => item.id === objectId && item.version === version);
+    function currentPermissions(db: Database, objectId: string, version: VersionValue): Policy | undefined {
+        const study = db.studies.find(item => item.id === objectId && sameVersionText(item.version, version));
         if (study) return study.policy;
-        const question = db.counterpartyQuestions.find(item => item.id === objectId && item.version === version);
+        const question = db.counterpartyQuestions.find(item => item.id === objectId && sameVersionText(item.version, version));
         if (question) return question.policy;
-        return db.materials.find(item => item.id === objectId && item.version === version)?.policy;
+        return db.materials.find(item => item.id === objectId && sameVersionText(item.version, version))?.policy;
     }
 
     const api: ResearchApi = {
@@ -1555,12 +1581,15 @@ export function createDemoResearchApi(
                 if (input.kind === 'empty') {
                     study = createEmpty(db, me, input.title);
                 } else if (input.kind === 'template') {
-                    const template = db.templates.find(item => item.id === input.id && item.version === input.version);
+                    const template = db.templates.find(item => item.id === input.id && sameVersionText(item.version, input.version));
                     if (!template) throw new ApiError(404, 'not_found');
+                    if (template.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
                     if (!rightsFor(template.homeDid, me, template.policy).permissions.derive) throw new ApiError(403, 'forbidden');
                     study = makeDerivedStudy(db, me, template, 'template', epoch(), { id: template.id, version: template.version });
                 } else {
                     const source = findStudy(db, input.id);
+                    if (!sameVersionText(source.version, input.version)) throw new ApiError(404, 'not_found');
+                    if (source.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
                     if (!rightsFor(source.homeDid, me, source.policy).permissions.view) throw new ApiError(404, 'not_found');
                     if (!rightsFor(source.homeDid, me, source.policy).permissions.derive) throw new ApiError(403, 'forbidden');
                     study = makeDerivedStudy(db, me, source, 'copy', epoch(), { id: source.id, version: source.version });
@@ -1596,10 +1625,13 @@ export function createDemoResearchApi(
                 const study = findStudy(db, id);
                 if (study.etag !== etag) throw new ApiError(412, 'version_conflict');
                 if (study.homeDid !== me.did) throw new ApiError(403, 'forbidden');
+                const at = epoch();
+                const version = newVersion();
                 study.archived = archived;
-                study.updatedAt = epoch();
-                study.version++;
-                study.etag = '"' + hash64(study.id + ':' + study.version) + '"';
+                study.updatedAt = at;
+                study.previous = { id: study.id, version: study.version };
+                study.version = version;
+                study.etag = '"' + hash64(study.id + ':' + version + ':' + at) + '"';
                 return publicSnapshot(db, study, me);
             }, true);
         },
@@ -1623,16 +1655,19 @@ export function createDemoResearchApi(
                 if (!rightsFor(question.homeDid, me, question.policy).permissions.supplement) throw new ApiError(403, 'forbidden');
                 if (question.authors.some(author => author.did === me.did)) return publicSnapshot(db, study, me);
                 const at = epoch();
-                const version = question.version + 1;
+                const version = newVersion();
                 const updatedQuestion = signQuestion(question, question.text, question.materials, question.policy, me.did, 'coauthor', at, version);
                 updatedQuestion.authors = [...question.authors.map(cloneAuthor), makeAuthor(me.did, 'coauthor', at, version)];
                 updatedQuestion.editorDid = null;
                 const index = study.questions.findIndex(item => item.id === questionId);
-                study.questions[index] = updatedQuestion;
-                study.version++;
+                const researchVersion = newVersion();
+                study.previous = { id: study.id, version: study.version };
+                study.questions = [updatedQuestion];
+                study.version = researchVersion;
                 study.updatedAt = at;
-                study.etag = '"' + hash64(study.id + ':' + study.version) + '"';
-                study.signatures.push(makeSignature(me.did, 'editor', at, study.version, study.id + ':coauthor:' + questionId));
+                study.etag = '"' + hash64(study.id + ':' + researchVersion) + '"';
+                study.links = [{ id: updatedQuestion.id, version: updatedQuestion.version }];
+                study.signatures.push(makeSignature(me.did, 'editor', at, researchVersion, study.id + ':coauthor:' + questionId));
                 study.editorDid = me.did;
                 return publicSnapshot(db, study, me);
             }, true);
@@ -1645,15 +1680,17 @@ export function createDemoResearchApi(
             const me = await currentAgent();
             return transaction(db => {
                 const study = findStudy(db, id);
-                if (version && study.version !== version) throw new ApiError(409, 'conflict');
+                if (version !== undefined && !sameVersionText(study.version, version)) throw new ApiError(409, 'conflict');
                 if (!rightsFor(study.homeDid, me, study.policy).permissions.derive) throw new ApiError(403, 'forbidden');
+                if (study.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
                 const at = epoch();
                 const source: Address = { id: study.id, version: study.version };
+                const templateVersion = newVersion();
                 const questions = deriveComposition(db, me, study.questions, source, study.title, at);
-                const authors = study.authors.map(author => makeAuthor(author.did, author.role, at, 1, 'inherited', source));
-                if (!authors.some(author => author.did === me.did)) authors.push(makeAuthor(me.did, 'coauthor', at, 1));
+                const authors = study.authors.map(author => makeAuthor(author.did, author.role, at, templateVersion, 'inherited', source));
+                if (!authors.some(author => author.did === me.did)) authors.push(makeAuthor(me.did, 'coauthor', at, templateVersion));
                 const template: ResearchTemplate = {
-                    id: crypto.randomUUID(), version: 1, homeDid: me.did,
+                    id: crypto.randomUUID(), version: templateVersion, homeDid: me.did,
                     title: study.title || 'Новый шаблон',
                     description: 'Сохранено из исследования ' + study.id,
                     questions, policy: {
@@ -1661,7 +1698,7 @@ export function createDemoResearchApi(
                         origin: { kind: 'derived', from: source }, fixed: true, fixedAt: at,
                     },
                     rights: ownRights(), authors,
-                    signatures: [makeSignature(me.did, 'author', at, 1, 'template')],
+                    signatures: [makeSignature(me.did, 'author', at, templateVersion, 'template')],
                     createdAt: at, updatedAt: at,
                     questionCount: questions.length,
                     materialCount: questions.reduce((sum, item) => sum + item.materials.length, 0),
@@ -1737,7 +1774,7 @@ export function createDemoResearchApi(
                     ? { kind: 'geojson', title: file.name, mediaType: 'application/geo+json', geoJson: JSON.parse(text) }
                     : { kind: 'document', title: file.name, mediaType: file.type || 'text/plain', text };
                 const stored = exampleMaterial({
-                    id, version: 1, title: file.name, kind: geo ? 'geojson' : 'document',
+                    id, version: newVersion(), title: file.name, kind: geo ? 'geojson' : 'document',
                     author: me, policy, content, createdAt: at, indexStatus: geo ? 'excluded' : 'indexed',
                 });
                 db.materials.unshift(stored);
@@ -1748,7 +1785,7 @@ export function createDemoResearchApi(
             const me = await currentAgent();
             return transaction(db => {
                 const study = findStudy(db, id);
-                if (study.version !== version) throw new ApiError(409, 'conflict');
+                if (!sameVersionText(study.version, version)) throw new ApiError(409, 'conflict');
                 if (!rightsFor(study.homeDid, me, study.policy).permissions.view) throw new ApiError(404, 'not_found');
                 if (!rightsFor(study.homeDid, me, study.policy).permissions.use) throw new ApiError(403, 'forbidden');
                 for (const question of study.questions) {
@@ -1763,7 +1800,7 @@ export function createDemoResearchApi(
                 }
                 const fieldErrors: Record<string, string> = {};
                 if (!study.title.trim()) fieldErrors.title = 'title_required';
-                if (!study.questions.length) fieldErrors.questions = 'question_required';
+                if (study.questions.length !== 1) fieldErrors.questions = 'single_question_required';
                 study.questions.forEach((question, index) => {
                     if (!question.text.trim()) fieldErrors['questions[' + index + '].text'] = 'question_text_required';
                     if (!question.materials.length) fieldErrors['questions[' + index + '].materials'] = 'material_required';
@@ -1788,8 +1825,9 @@ export function createDemoResearchApi(
                     }),
                 }));
                 const runId = crypto.randomUUID();
+                const runVersion = newVersion();
                 const run: ResearchRun = {
-                    id: runId, version: 1, number, researchId: id, researchVersion: study.version,
+                    id: runId, version: runVersion, number, researchId: id, researchVersion: study.version,
                     state: 'queued', startedAt: at, completedAt: null, createdAt: at, updatedAt: at,
                     executor: { ...me }, executorDid: me.did,
                     progress: { step: 'В очереди', completed: 0, total: 4 },
@@ -1804,7 +1842,7 @@ export function createDemoResearchApi(
                         questions,
                         materialCount: questions.reduce((sum, item) => sum + item.materials.length, 0),
                     },
-                    etag: '"' + hash64(runId + ':1') + '"',
+                    etag: '"' + hash64(runId + ':' + runVersion) + '"',
                 };
                 db.runs.unshift(run);
                 return copy(run);
@@ -1838,7 +1876,7 @@ export function createDemoResearchApi(
                 }
                 const last = list[0];
                 const changes: DivergenceView['changes'] = [];
-                if (study.version !== last.researchVersion) {
+                if (!sameVersionText(study.version, last.researchVersion)) {
                     if (study.title !== last.snapshot.title) {
                         changes.push({ code: 'title_changed', message: 'Название исследования изменилось после запуска.' });
                     }
@@ -1852,7 +1890,7 @@ export function createDemoResearchApi(
                             changes.push({ code: 'question_added', message: 'Добавлен новый вопрос.', question: { id: question.id, version: question.version } });
                             continue;
                         }
-                        if (question.version !== snapshot.version || question.text !== snapshot.text) {
+                        if (!sameVersionText(question.version, snapshot.version) || question.text !== snapshot.text) {
                             changes.push({ code: 'question_changed', message: 'Текст вопроса изменился после запуска.', question: { id: question.id, version: question.version } });
                         }
                         if (!sameRefs(question.materials.map(m => ({ id: m.id, version: m.version })), snapshot.materials.map(m => ({ id: m.id, version: m.version })))) {
@@ -1901,10 +1939,11 @@ export function createDemoResearchApi(
         async statements() {
             const me = await currentAgent();
             return transaction(db => {
+                const ids = [...new Set(db.statements.map(statement => statement.id))];
                 const latest = new Map<string, Statement>();
-                for (const statement of db.statements) {
-                    const previous = latest.get(statement.id);
-                    if (!previous || previous.version < statement.version) latest.set(statement.id, statement);
+                for (const id of ids) {
+                    const statement = latestByChain(db.statements.filter(item => item.id === id));
+                    if (statement) latest.set(id, statement);
                 }
                 return [...latest.values()]
                     .filter(statement => statementAccessible(statement, me))

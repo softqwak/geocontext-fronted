@@ -81,12 +81,13 @@ test('Empty, template and copy starts work; copy from a use-only study is forbid
     const templates = await research.templates();
     const template = templates.find(item => item.id === 'tpl-standard');
     assert.ok(template);
-    assert.equal(template.questionCount, 2);
+    assert.equal(template.questionCount, 1);
     assert.equal(template.policy.fixed, true);
 
     const empty = await research.create({ kind: 'empty' });
     assert.equal(empty.data.status, 'signed');
-    assert.equal(empty.data.version, 1);
+    assert.match(String(empty.data.version), /^[0-9a-f-]{36}$/i);
+    assert.match(String(empty.data.questions[0].version), /^[0-9a-f-]{36}$/i);
     assert.equal(empty.data.questions.length, 1);
     assert.equal(empty.data.questions[0].status, 'signed');
     assert.equal(empty.data.questions[0].authors[0].did, 'did:cybercore:demo-alice');
@@ -96,7 +97,7 @@ test('Empty, template and copy starts work; copy from a use-only study is forbid
 
     const fromTemplate = await research.create({ kind: 'template', id: template.id, version: template.version });
     assert.equal(fromTemplate.data.origin.kind, 'template');
-    assert.equal(fromTemplate.data.questions.length, 2);
+    assert.equal(fromTemplate.data.questions.length, 1);
     assert.equal(fromTemplate.data.questions[0].materials.length, 2);
     assert.deepEqual(fromTemplate.data.questions[0].derivedFrom, { id: 'q-tpl-1', version: 1 });
     assert.equal(fromTemplate.data.questions[0].policy.origin.kind, 'derived');
@@ -107,6 +108,8 @@ test('Empty, template and copy starts work; copy from a use-only study is forbid
     assert.equal(copy.data.title, 'Кадастровый контур участка (копия)');
     assert.equal(copy.data.origin.kind, 'copy');
     assert.equal(copy.data.derivedFrom?.id, 'vega-contour');
+    assert.deepEqual(copy.data.derivedFrom, { id: 'vega-contour', version: 3 });
+    assert.match(String(copy.data.version), /^[0-9a-f-]{36}$/i);
     assert.ok(copy.data.authors.some(author => author.did === 'did:cybercore:demo-alice'));
     assert.equal(copy.data.questions[0].policy.fixed, true);
     await assert.rejects(research.create({ kind: 'copy', id: 'orion-review', version: 2 }), { status: 403 });
@@ -126,23 +129,32 @@ test('Policies enforce read-only questions, immutable policy, coauthor signature
     assert.ok(readonly);
     assert.equal(questionStatus(readonly).label, 'Только использование');
     assert.equal(readonly.rights.basis, 'policy');
-    assert.deepEqual(readinessIssues(study).map(issue => issue.label), ['Вопрос 3: нужен материал']);
+    assert.deepEqual(readinessIssues(study).map(issue => issue.label), [
+        'В исследовании должен быть ровно один вопрос: оставьте один',
+        'Вопрос 3: нужен материал',
+    ]);
+
+    const readonlyDraft = cloneStudy(study);
+    readonlyDraft.questions = readonlyDraft.questions.filter(question => question.id === 'q-park-4');
+    readonlyDraft.questions[0].text = 'Недоступная правка';
+    await assert.rejects(research.save(study.id, inputOf(readonlyDraft), snapshot.etag), { status: 403 });
+
     const park3Index = study.questions.findIndex(question => question.id === 'q-park-3');
     const plan = (await research.library()).find(material => material.id === 'doc-plan');
     assert.ok(plan);
     study.questions[park3Index].materials.push(plan);
-    const saved = await research.save(study.id, inputOf(study), snapshot.etag);
-    assert.equal(saved.data.version, study.version + 1);
-    assert.equal(saved.data.questions[park3Index].version, 2);
-    assert.equal(saved.data.questions[park3Index].editorDid, null);
+    const selected = cloneStudy(study);
+    selected.questions = selected.questions.filter(question => question.id === 'q-park-3');
+    const saved = await research.save(study.id, inputOf(selected), snapshot.etag);
+    assert.notEqual(saved.data.version, study.version);
+    assert.match(String(saved.data.version), /^[0-9a-f-]{36}$/i);
+    assert.equal(saved.data.questions.length, 1);
+    assert.notEqual(saved.data.questions[0].version, study.questions[park3Index].version);
+    assert.match(String(saved.data.questions[0].version), /^[0-9a-f-]{36}$/i);
+    assert.equal(saved.data.questions[0].editorDid, null);
     assert.equal(readinessIssues(saved.data).length, 0);
 
-    await assert.rejects(research.save(study.id, inputOf(study), snapshot.etag), { status: 412 });
-
-    const stale = cloneStudy(saved.data);
-    const readonlyIndex = stale.questions.findIndex(question => question.id === 'q-park-4');
-    stale.questions[readonlyIndex].text = 'Недоступная правка';
-    await assert.rejects(research.save(stale.id, inputOf(stale), saved.etag), { status: 403 });
+    await assert.rejects(research.save(study.id, inputOf(selected), snapshot.etag), { status: 412 });
 
     const wrongPolicy = cloneStudy(saved.data);
     wrongPolicy.policy.permissions.supplement = false;
@@ -152,7 +164,9 @@ test('Policies enforce read-only questions, immutable policy, coauthor signature
     const beforeQuestion = vega.data.questions[0];
     const coauthored = await research.addCoauthor('vega-contour', beforeQuestion.id, vega.etag);
     const afterQuestion = coauthored.data.questions[0];
-    assert.equal(afterQuestion.version, beforeQuestion.version + 1);
+    assert.notEqual(afterQuestion.version, beforeQuestion.version);
+    assert.match(String(afterQuestion.version), /^[0-9a-f-]{36}$/i);
+    assert.equal(afterQuestion.previous?.version, beforeQuestion.version);
     assert.ok(afterQuestion.authors.some(author => author.did === 'did:cybercore:demo-alice' && author.role === 'coauthor'));
     assert.ok(afterQuestion.signatures.some(signature => signature.role === 'coauthor' && signature.signerDid === 'did:cybercore:demo-alice'));
     assert.equal(afterQuestion.policy.authorDid, 'did:cybercore:demo-vega');
@@ -164,10 +178,10 @@ test('Readiness gates launch with fieldErrors, failures keep previous report and
     const park = await research.get('park');
     const blocked = await research.startRun('park', park.data.version).catch(error => error);
     assert.equal(blocked.status, 422);
+    assert.equal(blocked.fieldErrors?.questions, 'single_question_required');
     assert.equal(blocked.fieldErrors?.['questions[2].materials'], 'material_required');
-    const plan = (await research.library()).find(material => material.id === 'doc-plan');
     const fixed = cloneStudy(park.data);
-    fixed.questions.find(question => question.id === 'q-park-3').materials.push(plan);
+    fixed.questions = fixed.questions.filter(question => question.id === 'q-park-1');
     const saved = await research.save('park', inputOf(fixed), park.etag);
     assert.equal(launchBlockReason(saved.data), '');
     assert.equal(readinessIssues(saved.data).length, 0);
@@ -184,7 +198,7 @@ test('Readiness gates launch with fieldErrors, failures keep previous report and
     assert.ok(done.report?.id);
     const report = await research.report(done.id + ':' + done.version);
     assert.equal(report.runId, done.id);
-    assert.equal(report.answers.length, 4);
+    assert.equal(report.answers.length, 1);
     assert.ok(report.signature.signerDid);
     assert.ok(report.signature.payloadHash.length === 64);
     assert.ok(report.answers.every(answer => answer.evidence.length > 0));
@@ -256,7 +270,7 @@ test('Statements are created only by accepting a proposal, stay immutable and up
     const accepted = await research.acceptStatementProposal(proposal, {
         permissions: { view: true, use: true, derive: false, supplement: false },
     });
-    assert.equal(accepted.data.version, 1);
+    assert.match(String(accepted.data.version), /^[0-9a-f-]{36}$/i);
     assert.equal(accepted.data.status, 'signed');
     assert.equal(accepted.data.policy.fixed, true);
     assert.equal(accepted.data.policy.permissions.supplement, false);
@@ -274,14 +288,15 @@ test('Statements are created only by accepting a proposal, stay immutable and up
     assert.equal(updateProposal.results.length, 3);
     const updated = await research.acceptStatementProposal(updateProposal);
     assert.equal(updated.data.id, accepted.data.id);
-    assert.equal(updated.data.version, 2);
-    assert.equal(updated.data.previous.version, 1);
+    assert.notEqual(updated.data.version, accepted.data.version);
+    assert.match(String(updated.data.version), /^[0-9a-f-]{36}$/i);
+    assert.equal(updated.data.previous.version, accepted.data.version);
     assert.equal(updated.data.policy.fixed, true);
     assert.equal(updated.data.policy.permissions.supplement, false);
     assert.ok(updated.data.signatures.length > accepted.data.signatures.length);
 
-    const oldVersion = await research.statement({ id: accepted.data.id, version: 1 });
-    assert.equal(oldVersion.data.version, 1);
+    const oldVersion = await research.statement({ id: accepted.data.id, version: accepted.data.version });
+    assert.equal(oldVersion.data.version, accepted.data.version);
     assert.equal(oldVersion.data.title, accepted.data.title);
     assert.equal((await research.statements()).length, before + 1);
 });
@@ -305,8 +320,10 @@ test('Statement proposal can combine results from different studies and be attac
     assert.ok(question);
     assert.ok(readinessIssues(park.data).length > 0);
     question.statements = [context];
-    assert.equal(readinessIssues(park.data).length, 0, 'statement context counts as a source for readiness');
-    const saved = await research.save('park', inputOf(park.data), park.etag);
+    const selected = cloneStudy(park.data);
+    selected.questions = [question];
+    assert.equal(readinessIssues(selected).length, 0, 'statement context counts as a source for readiness');
+    const saved = await research.save('park', inputOf(selected), park.etag);
     const savedQuestion = saved.data.questions.find(item => item.id === 'q-park-3');
     assert.equal(savedQuestion.statements.length, 1);
     assert.deepEqual(Object.keys(savedQuestion.statements[0]).sort(), ['id', 'researchLinks', 'text', 'title', 'version']);
@@ -326,7 +343,8 @@ test('Upload signs a material with a frozen policy and validates files', async (
     const file = new File(['Текст нового материала про сквер'], 'new-note.txt', { type: 'text/plain' });
     const permissions = { ...fullPermissions(), derive: false };
     const material = await research.uploadMaterial(file, { permissions });
-    assert.equal(material.version, 1);
+    assert.match(String(material.version), /^[0-9a-f-]{36}$/i);
+    assert.equal(material.latestVersion, material.version);
     assert.equal(material.author.did, 'did:cybercore:demo-alice');
     assert.equal(material.policy.fixed, true);
     assert.equal(material.policy.permissions.derive, false);
@@ -650,6 +668,167 @@ test('HTTP v2 adapter maps statements, freshness and acceptance requests', async
     assert.equal(body.results[0].model.model, 'deepseek-chat');
     assert.equal(body.results[0].model.messages[0].content, 'Правила');
     assert.deepEqual(body.policy.permissions, { view: true, use: true, derive: false, supplement: false });
+});
+
+test('HTTP v2 adapter supports UUID versionId addresses and single-question updates', async () => {
+    const calls = [];
+    const uuid = n => '10000000-0000-4000-8000-' + String(n).padStart(12, '0');
+    const researchId = uuid(1), researchVersion = uuid(2), researchVersion2 = uuid(3);
+    const questionId = uuid(4), questionVersion = uuid(5), questionVersion2 = uuid(6), questionVersion3 = uuid(7);
+    const materialId = uuid(8), materialVersion = uuid(9);
+    const newResearchId = uuid(10), newResearchVersion = uuid(11), newQuestionId = uuid(12), newQuestionVersion = uuid(13);
+    const statementId = uuid(14), statementVersion = uuid(15), acceptedId = uuid(16), acceptedVersion = uuid(17);
+
+    const materialRaw = rawObject({
+        key: { id: materialId, versionId: materialVersion }, type: 'material',
+        content: { kind: 'document', title: 'Документ.txt', mediaType: 'text/plain', text: 'Текст' },
+        authors: [{ did: 'did:cybercore:alice', role: 'author', since: '2026-12-21T09:00:00Z', firstVersion: materialVersion, origin: 'signature' }],
+        etag: '"material-etag"',
+    });
+    const questionRaw = rawObject({
+        key: { id: questionId, versionId: questionVersion }, type: 'question',
+        content: { text: 'Старый?', materials: [], position: 0 },
+        links: [], etag: '"question-etag"',
+    });
+    const researchRaw = rawObject({
+        key: { id: researchId, versionId: researchVersion }, type: 'research',
+        content: { title: 'Заголовок', questions: [{ id: questionId, versionId: questionVersion }] },
+        links: [{ id: questionId, versionId: questionVersion }],
+        authors: [{ did: 'did:cybercore:alice', role: 'author', since: '2026-12-21T09:00:00Z', firstVersion: researchVersion, origin: 'signature' }],
+        etag: '"research-etag"',
+    });
+    const startedResearch = rawObject({
+        key: { id: newResearchId, versionId: newResearchVersion }, type: 'research',
+        content: { title: '', questions: [{ id: newQuestionId, versionId: newQuestionVersion }] },
+        links: [{ id: newQuestionId, versionId: newQuestionVersion }],
+    });
+    const startedQuestion = rawObject({
+        key: { id: newQuestionId, versionId: newQuestionVersion }, type: 'question',
+        content: { text: '', materials: [], position: 0 }, links: [],
+    });
+    const statementRaw = rawObject({
+        key: { id: statementId, versionId: statementVersion }, type: 'statement', etag: '"statement-etag"',
+        content: {
+            title: 'Утверждение', text: 'Текст',
+            results: [{
+                research: { id: researchId, versionId: researchVersion, title: 'Заголовок', policy: researchRaw.policy },
+                question: { id: questionId, versionId: questionVersion, text: 'Старый?', authors: researchRaw.authors },
+                run: { id: uuid(20), versionId: uuid(21), number: 1, startedAt: '2026-12-21T09:10:00Z', executorDid: researchRaw.homeDid },
+                result: { id: uuid(22), versionId: uuid(23), createdAt: '2026-12-21T09:11:00Z', executorDid: researchRaw.homeDid },
+                status: 'answered', confidence: 0.8, confidenceExplanation: 'Подтверждено.', answer: 'Ответ.',
+                evidence: [{
+                    fragment: 'Фрагмент', material: { id: materialId, versionId: materialVersion }, title: 'Документ.txt', kind: 'document',
+                    authors: materialRaw.authors, authorDid: materialRaw.homeDid, signature: materialRaw.signatures[0], policy: materialRaw.policy,
+                }],
+            }],
+        },
+    });
+    const acceptedRaw = rawObject({
+        key: { id: acceptedId, versionId: acceptedVersion }, type: 'statement', etag: '"accepted-etag"',
+        content: { title: 'Новое', text: 'Новый текст', results: statementRaw.content.results },
+    });
+
+    const request = async (url, init) => {
+        calls.push({ url, init });
+        const method = init.method;
+        if (url === '/api/v1/session') return Response.json({ agent: { id: 'did:cybercore:alice', name: 'Алиса' } });
+        if (url === '/api/v2/agents') return Response.json({ items: [] });
+        if (url === '/api/v2/research?scope=accessible&limit=100') return Response.json({ items: [researchRaw], nextCursor: null });
+        if (url === `/api/v2/research/${researchId}/${researchVersion}` && method === 'GET') {
+            return Response.json(researchRaw, { headers: { ETag: '"research-etag"' } });
+        }
+        if (url === `/api/v2/questions/${questionId}/${questionVersion}` && method === 'GET') {
+            return Response.json(questionRaw, { headers: { ETag: '"question-etag"' } });
+        }
+        if (url === `/api/v2/materials/${materialId}/${materialVersion}` && method === 'GET') return Response.json(materialRaw);
+        if (url === '/api/v2/search?type=material&scope=own&limit=100') return Response.json({ items: [materialRaw], nextCursor: null });
+        if (url === `/api/v2/questions/${questionId}/${questionVersion}` && method === 'PUT') {
+            return Response.json(rawObject({
+                ...questionRaw, key: { id: questionId, versionId: questionVersion2 },
+                content: { ...questionRaw.content, text: JSON.parse(init.body).text }, etag: '"question-etag-2"',
+                previous: { id: questionId, versionId: questionVersion },
+            }), { headers: { ETag: '"question-etag-2"' } });
+        }
+        if (url === `/api/v2/questions/${questionId}/${questionVersion2}/materials` && method === 'POST') {
+            return Response.json(rawObject({
+                ...questionRaw, key: { id: questionId, versionId: questionVersion3 },
+                content: { ...questionRaw.content, materials: [{ id: materialId, versionId: materialVersion }] },
+                links: [{ id: materialId, versionId: materialVersion }],
+                etag: '"question-etag-3"', previous: { id: questionId, versionId: questionVersion2 },
+            }), { headers: { ETag: '"question-etag-3"' } });
+        }
+        if (url === `/api/v2/research/${researchId}/${researchVersion}` && method === 'PUT') {
+            const body = JSON.parse(init.body);
+            return Response.json(rawObject({
+                ...researchRaw, key: { id: researchId, versionId: researchVersion2 },
+                content: { title: body.title ?? researchRaw.content.title, questions: body.questions },
+                links: body.questions, etag: '"research-etag-2"',
+            }), { headers: { ETag: '"research-etag-2"' } });
+        }
+        if (url === '/api/v2/research/start' && method === 'POST') {
+            return Response.json({ research: startedResearch, question: startedQuestion }, { status: 201, headers: { ETag: '"started-etag"' } });
+        }
+        if (url === '/api/v2/statements?scope=accessible&limit=100') return Response.json({ items: [statementRaw], nextCursor: null });
+        if (url === '/api/v2/statements' && method === 'POST') {
+            return Response.json(acceptedRaw, { status: 201, headers: { ETag: '"accepted-etag"' } });
+        }
+        return Promise.reject(new Error('Unexpected request ' + method + ' ' + url));
+    };
+    const api = createHttpResearchApi(request);
+
+    const list = await api.list();
+    assert.equal(list[0].version, researchVersion);
+    const snapshot = await api.get(researchId);
+    assert.equal(snapshot.data.version, researchVersion);
+    assert.equal(snapshot.data.questions[0].version, questionVersion);
+    assert.equal(snapshot.data.authors[0].firstVersion, researchVersion);
+
+    const library = await api.library();
+    assert.equal(library[0].version, materialVersion);
+    const material = snapshot.data.questions[0].materials;
+    assert.equal(material.length, 0);
+    const fetchedMaterial = await api.material({ id: materialId, version: materialVersion });
+    assert.equal(fetchedMaterial.version, materialVersion);
+
+    const input = inputOf(snapshot.data);
+    input.title = 'Новое';
+    input.questions[0].text = 'Новый?';
+    input.questions[0].materials.push(fetchedMaterial);
+    const saved = await api.save(researchId, input, snapshot.etag);
+    assert.equal(saved.data.version, researchVersion2);
+    assert.equal(saved.data.title, 'Новое');
+    assert.equal(saved.data.questions[0].version, questionVersion3);
+    assert.equal(saved.data.questions[0].materials[0].version, materialVersion);
+    const attachCall = calls.find(call => call.url === `/api/v2/questions/${questionId}/${questionVersion2}/materials`);
+    assert.deepEqual(JSON.parse(attachCall.init.body).material, { id: materialId, versionId: materialVersion });
+    const putResearch = calls.find(call => call.url === `/api/v2/research/${researchId}/${researchVersion}` && call.init.method === 'PUT');
+    assert.deepEqual(JSON.parse(putResearch.init.body).questions, [{ id: questionId, versionId: questionVersion3 }]);
+    assert.equal(putResearch.init.headers['If-Match'], '"research-etag"');
+
+    const created = await api.create({ kind: 'empty' });
+    assert.equal(created.data.id, newResearchId);
+    assert.equal(created.data.version, newResearchVersion);
+    assert.equal(created.data.questions[0].version, newQuestionVersion);
+
+    const statements = await api.statements();
+    assert.equal(statements[0].version, statementVersion);
+    assert.equal(statements[0].results[0].research.version, researchVersion);
+    assert.equal(statements[0].results[0].question.version, questionVersion);
+    assert.equal(statements[0].results[0].evidence[0].material.version, materialVersion);
+    const proposal = {
+        id: 'proposal-1', title: 'Новое', text: 'Новый текст', results: statements[0].results,
+        sourceKeys: [{ run: { id: statements[0].results[0].run.id, version: statements[0].results[0].run.version },
+            question: { id: questionId, version: questionVersion } }],
+        createdAt: '2026-12-21T09:30:00Z', basedOn: null,
+    };
+    const accepted = await api.acceptStatementProposal(proposal);
+    assert.equal(accepted.data.version, acceptedVersion);
+    const postStatement = calls.find(call => call.url === '/api/v2/statements' && call.init.method === 'POST');
+    const statementBody = JSON.parse(postStatement.init.body);
+    assert.deepEqual(statementBody.results[0].research.versionId, researchVersion);
+    assert.equal(statementBody.results[0].research.version, undefined);
+    assert.deepEqual(statementBody.results[0].question.versionId, questionVersion);
+    assert.deepEqual(statementBody.results[0].evidence[0].material, { id: materialId, versionId: materialVersion });
 });
 
 test('Production research adapter can be explicitly unavailable', async () => {

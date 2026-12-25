@@ -4,7 +4,7 @@ import { NPopover } from 'naive-ui';
 import type { AgentRef, MaterialVersion, Policy, ResearchQuestion, StatementContext } from '../../api/research-model.ts';
 import {
     agentOf, canSupplement, editorOutsideAuthors, policyExplanation,
-    questionEditable, questionHasSources, questionStatus,
+    questionEditable, questionHasSources, questionStatus, versionLabel,
 } from '../../api/research-model.ts';
 import AuthorChip from './AuthorChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
@@ -123,7 +123,7 @@ function policyOriginText() {
                 <Icon name="sliders-horizontal" :size="14" />
             </span>
             <strong class="question-number">Вопрос {{ number }}</strong>
-            <span class="question-version">v{{ question.version }}</span>
+            <span class="question-version">v{{ versionLabel(question.version) }}</span>
             <button type="button" class="icon-btn" :aria-expanded="!collapsed"
                 :aria-label="collapsed ? 'Развернуть вопрос ' + number : 'Свернуть вопрос ' + number"
                 :title="collapsed ? 'Развернуть' : 'Свернуть'"
@@ -177,11 +177,11 @@ function policyOriginText() {
                     :editable="question.status === 'draft'"
                     @update:policy="emit('update:policy', $event)" />
                 <small v-if="question.policy.origin.from" class="question-origin">
-                    {{ policyOriginText() }}{{ question.policy.origin.from.id }}:{{ question.policy.origin.from.version }}
+                    {{ policyOriginText() }}{{ question.policy.origin.from.id }}:{{ versionLabel(question.policy.origin.from.version) }}
                 </small>
             </div>
             <small v-if="question.derivedFrom" class="question-origin">
-                Производный от вопроса {{ question.derivedFrom.id }}, редакция {{ question.derivedFrom.version }}
+                Производный от вопроса {{ question.derivedFrom.id }}, редакция {{ versionLabel(question.derivedFrom.version) }}
             </small>
             <small v-if="question.origin" class="question-environment">
                 Из окружения: {{ agentOf(question.origin.agent).name }},
@@ -208,7 +208,7 @@ function policyOriginText() {
                             <router-link class="link-btn" :to="'/statement/' + context.id + '/' + context.version">
                                 {{ context.title }}
                             </router-link>
-                            <span class="palette-item__version">ред. {{ context.version }}</span>
+                            <span class="palette-item__version">ред. {{ versionLabel(context.version) }}</span>
                             <button v-if="editable" type="button" class="small-btn small-btn--danger"
                                 :aria-label="'Удалить утверждение ' + context.title + ' из вопроса'"
                                 @click.stop="emit('remove-statement', context)">
@@ -220,7 +220,7 @@ function policyOriginText() {
                             <span v-for="link in context.researchLinks" :key="link.research.id + ':' + link.research.version">
                                 <router-link :to="'/research/' + link.research.id">
                                     {{ link.title || link.research.id }}
-                                </router-link>, версия {{ link.research.version }}
+                                </router-link>, версия {{ versionLabel(link.research.version) }}
                             </span>
                         </div>
                     </div>

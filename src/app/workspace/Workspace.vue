@@ -5,8 +5,8 @@ import { NModal } from 'naive-ui';
 import { ApiError, isRouteUnavailable, type GeoContextApi } from '../../api/api.ts';
 import { dateLabel, type Capabilities, type Material, type VersionRef } from '../../api/contract.ts';
 import {
-    canDerive, cloneStudy, runStateLabels,
-    type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput,
+    canDerive, cloneStudy, parseVersionValue, runStateLabels,
+    type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput, type VersionValue,
 } from '../../api/research-model.ts';
 import ResearchCatalog from '../../features/research/ResearchCatalog.vue';
 import Editor from '../../features/research/Editor.vue';
@@ -277,7 +277,7 @@ watch(() => route.fullPath, () => {
     state.value = resolveRoute(state.value, {
         kind,
         id: String(route.params.id ?? ''),
-        version: Number(route.params.version || 0),
+        version: parseVersionValue(route.params.version, 0),
         run: String(route.params.run ?? route.query.run ?? ''),
         path: route.path,
     });
@@ -293,7 +293,7 @@ const item = computed(() => {
         : ['editor', 'map', 'result'].includes(t.kind) ? study(t.id) : undefined;
 });
 const source = computed(() => selectedDoc.value ?? (current.value?.kind === 'document'
-    ? { id: current.value.id, version: current.value.version } : undefined));
+    ? { id: current.value.id, version: Number(current.value.version) || 0 } : undefined));
 const runs = computed<ResearchRun[]>(() => {
     const value = editor.value?.history;
     return Array.isArray(value) ? value : history.value;
@@ -547,7 +547,7 @@ async function confirmDeleteStudy() {
 function openResult(id: string, run: string) {
     void router.push({ name: 'result', params: { id, run } });
 }
-function openStatement(id: string, version: number) {
+function openStatement(id: string, version: VersionValue) {
     void router.push({ name: 'statement', params: { id, version } });
 }
 const researchMenuIds: ResearchActionId[] = ['open', 'map', 'runs', 'report', 'rename', 'duplicate',
@@ -748,7 +748,7 @@ onUnmounted(() => window.removeEventListener('resize', resize));
                             @loaded="materialTitles.set(t.id + ':' + t.version, $event)" />
                         <SettingsPage v-else-if="t.kind === 'settings'" @reset-layout="resetWorkspace" />
                         <Reader v-else-if="['document', 'report'].includes(t.kind)" :api="api"
-                            :source="t.kind === 'document' ? { id: t.id, version: t.version } : undefined"
+                            :source="t.kind === 'document' ? { id: t.id, version: Number(t.version) || 0 } : undefined"
                             :geo="materials.some(m => m.key.id === t.id && m.kind === 'geojson')"
                             :run="t.kind === 'report' ? 'demo-run' : t.run" @expired="emit('expired')" @event="record($event,true,t.uid)" />
                         <router-link v-else to="/">Вернуться на главную</router-link>

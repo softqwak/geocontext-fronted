@@ -5,7 +5,7 @@ import type {
 } from '../../api/research-model.ts';
 import {
     answerStatusLabels, confidenceLabel, confidencePercent, confidenceTone, launchBlockReason, readinessIssues,
-    runStateLabels, unfinishedRun,
+    runStateLabels, sameVersion, unfinishedRun, versionLabel,
 } from '../../api/research-model.ts';
 import { dateLabel } from '../../api/contract.ts';
 import AuthorChip from './AuthorChip.vue';
@@ -65,7 +65,7 @@ const activeProgress = computed(() => {
     return run.state === 'queued' ? 0 : run.state === 'running' ? 2 : 4;
 });
 const divergenceWarning = computed(() => Boolean(props.divergence?.diverged)
-    || (!!props.lastReport && props.study.version !== props.lastReport.researchVersion));
+    || (!!props.lastReport && !sameVersion(props.study.version, props.lastReport.researchVersion)));
 
 function start() {
     if (!canStart.value) return;
@@ -92,7 +92,7 @@ function jump(issue: ReadinessIssue) {
             <dl class="pulse-summary">
                 <div><dt>Вопросов</dt><dd>{{ study.questions.length }}</dd></div>
                 <div><dt>Материалов</dt><dd>{{ materialsCount }}</dd></div>
-                <div><dt>Версия</dt><dd>{{ study.version }}</dd></div>
+                <div><dt>Версия</dt><dd>{{ versionLabel(study.version) }}</dd></div>
             </dl>
 
             <div v-if="blockedReason" class="launch-blocked" role="alert">

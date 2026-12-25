@@ -4,8 +4,38 @@
 import { shortDid } from '../shared/identity.ts';
 export { shortDid };
 
-export type Address = { id: string; version: number };
+export type VersionValue = string | number;
+
+// В API v2 новые версии адресуются UUID (versionId), прежние - номером (version).
+// Внутри клиента обе формы хранятся в поле version и преобразуются при обмене с сервером.
+export type Address = { id: string; version: VersionValue };
 export type VersionRef = Address;
+
+export function isUuidVersion(value: unknown): value is string {
+    return typeof value === 'string'
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+export function sameVersion(first: VersionValue, second: VersionValue): boolean {
+    return first === second || String(first) === String(second);
+}
+
+export function parseVersionValue(value: unknown, fallback: VersionValue = 1): VersionValue {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+    if (typeof value === 'string' && value.trim()) {
+        if (/^\d+$/.test(value)) {
+            const number = Number(value);
+            if (Number.isSafeInteger(number) && number >= 0) return number;
+        }
+        return value;
+    }
+    return fallback;
+}
+
+export function versionLabel(value: VersionValue | null | undefined): string {
+    if (value === null || value === undefined) return '';
+    return isUuidVersion(value) ? value.slice(0, 8) : String(value);
+}
 
 export type AgentRef = { did: string; name: string };
 
@@ -28,7 +58,7 @@ export type Author = {
     did: string;
     role: 'author' | 'coauthor';
     since: string;
-    firstVersion: number;
+    firstVersion: VersionValue;
     origin: 'signature' | 'inherited';
     from?: Address | null;
     name?: string;
@@ -73,7 +103,7 @@ export type MaterialContent = {
 };
 
 export type MaterialVersion = Address & {
-    latestVersion: number;
+    latestVersion: VersionValue;
     homeDid: string;
     name: string;
     kind: MaterialKind;
@@ -100,12 +130,12 @@ export type MaterialVersion = Address & {
 export type QuestionOrigin = {
     agent: AgentRef;
     sourceQuestionId: string;
-    sourceVersion: number;
+    sourceVersion: VersionValue;
 };
 
 export type StatementContext = {
     id: string;
-    version: number;
+    version: VersionValue;
     title: string;
     text: string;
     researchLinks: { research: Address; title: string }[];
@@ -138,7 +168,7 @@ export type ExtraField = {
 
 export type StudyOrigin = {
     kind: 'empty' | 'template' | 'copy';
-    source?: { type: 'template' | 'research'; id: string; version: number; title: string };
+    source?: { type: 'template' | 'research'; id: string; version: VersionValue; title: string };
 };
 
 export type ResearchStudy = Address & {
@@ -172,7 +202,7 @@ export type StudySnapshot = { data: ResearchStudy; etag: string };
 
 export type StudyInput = {
     id: string;
-    version: number;
+    version: VersionValue;
     title: string;
     questions: ResearchQuestion[];
     policy: Policy;
@@ -211,8 +241,8 @@ export type PolicyDraft = {
 
 export type CreateStudyInput =
     | { kind: 'empty'; title?: string }
-    | { kind: 'template'; id: string; version: number }
-    | { kind: 'copy'; id: string; version: number };
+    | { kind: 'template'; id: string; version: VersionValue }
+    | { kind: 'copy'; id: string; version: VersionValue };
 
 export type RunState = 'queued' | 'running' | 'succeeded' | 'failed';
 
@@ -226,7 +256,7 @@ export type RunQuestionSnapshot = Address & {
     statements?: StatementContext[];
     materials: {
         id: string;
-        version: number;
+        version: VersionValue;
         title: string;
         kind: MaterialKind;
         authors: Author[];
@@ -238,7 +268,7 @@ export type RunQuestionSnapshot = Address & {
 export type ResearchRun = Address & {
     number: number;
     researchId: string;
-    researchVersion: number;
+    researchVersion: VersionValue;
     state: RunState;
     startedAt: string;
     completedAt?: string | null;
@@ -327,7 +357,7 @@ export type ResearchReport = Address & {
     researchId: string;
     research: Address;
     researchTitle: string;
-    researchVersion: number;
+    researchVersion: VersionValue;
     runNumber: number;
     createdAt: string;
     executor: AgentRef;
@@ -351,11 +381,11 @@ export type StatementMaterialRef = {
 };
 
 export type StatementResultSource = {
-    research: { id: string; version: number; title: string; policy: Policy };
-    question: { id: string; version: number; text: string; authors: Author[] };
+    research: { id: string; version: VersionValue; title: string; policy: Policy };
+    question: { id: string; version: VersionValue; text: string; authors: Author[] };
     run: {
         id: string;
-        version: number;
+        version: VersionValue;
         number: number;
         startedAt: string;
         completedAt?: string | null;
@@ -364,7 +394,7 @@ export type StatementResultSource = {
     };
     result: {
         id: string;
-        version: number;
+        version: VersionValue;
         createdAt: string;
         executorDid: string;
         executor: AgentRef;
@@ -421,7 +451,7 @@ export type StatementFreshnessReason = {
     code: 'research_changed' | 'research_unavailable';
     research: Address;
     title: string;
-    currentVersion?: number;
+    currentVersion?: VersionValue;
     message: string;
 };
 
@@ -475,14 +505,14 @@ export interface ResearchApi {
     setFavorite(id: string, favorite: boolean, etag: string): Promise<StudySnapshot>;
     addCoauthor(id: string, questionId: string, etag: string): Promise<StudySnapshot>;
     templates(): Promise<ResearchTemplate[]>;
-    saveAsTemplate(id: string, version?: number): Promise<ResearchTemplate>;
+    saveAsTemplate(id: string, version?: VersionValue): Promise<ResearchTemplate>;
     counterparties(): Promise<Counterparty[]>;
     library(): Promise<MaterialVersion[]>;
     searchLibrary(query: string, mode: 'fulltext' | 'semantic'): Promise<MaterialVersion[]>;
     material(ref: Address): Promise<MaterialVersion>;
     materialContent(ref: Address): Promise<MaterialContent>;
     uploadMaterial(file: File, policy: PolicyDraft): Promise<MaterialVersion>;
-    startRun(id: string, version: number, options?: StartRunOptions): Promise<ResearchRun>;
+    startRun(id: string, version: VersionValue, options?: StartRunOptions): Promise<ResearchRun>;
     runStatus(ref: Address): Promise<ResearchRun>;
     runs(id: string): Promise<ResearchRun[]>;
     run(ref: Address): Promise<ResearchRun>;
@@ -838,8 +868,16 @@ export function readinessIssues(study: ResearchStudy): ReadinessIssue[] {
         issues.push({ id: 'title', label: 'Укажите название', field: 'title', target: { kind: 'title' } });
     }
     if (!study.questions.length) {
-        issues.push({ id: 'no-questions', label: 'Добавьте хотя бы один вопрос', field: 'questions', target: { kind: 'questions' } });
+        issues.push({ id: 'no-questions', label: 'Добавьте вопрос', field: 'questions', target: { kind: 'questions' } });
         return issues;
+    }
+    if (study.questions.length > 1) {
+        issues.push({
+            id: 'single-question',
+            label: 'В исследовании должен быть ровно один вопрос: оставьте один',
+            field: 'questions',
+            target: { kind: 'questions' },
+        });
     }
     study.questions.forEach((question, index) => {
         const number = index + 1;
@@ -877,7 +915,14 @@ export function issuesFromFieldErrors(fieldErrors: Record<string, string> | unde
         if (field === 'title') {
             issues.push({ id: 'server-title', label: 'Сервер: укажите название (' + code + ')', field, target: { kind: 'title' } });
         } else if (field === 'questions') {
-            issues.push({ id: 'server-questions', label: 'Сервер: добавьте вопрос (' + code + ')', field, target: { kind: 'questions' } });
+            issues.push({
+                id: 'server-questions',
+                label: code === 'single_question_required'
+                    ? 'Сервер: в исследовании должен быть ровно один вопрос'
+                    : 'Сервер: добавьте вопрос (' + code + ')',
+                field,
+                target: { kind: 'questions' },
+            });
         } else {
             const match = /^questions\[(\d+)\](?:\.(.+))?$/.exec(field);
             const index = match ? Number(match[1]) : -1;
@@ -1084,7 +1129,7 @@ export function statementContextOf(statement: Statement): StatementContext {
 
 export function computeStatementFreshness(
     statement: Pick<Statement, 'results'>,
-    currentStudies: Array<{ id: string; version: number; title: string; view?: boolean }>,
+    currentStudies: Array<{ id: string; version: VersionValue; title: string; view?: boolean }>,
 ): StatementFreshness {
     const reasons: StatementFreshnessReason[] = [];
     const seen = new Set<string>();
@@ -1100,15 +1145,15 @@ export function computeStatementFreshness(
                 title: source.research.title,
                 message: 'Исследование «' + source.research.title + '» больше недоступно. Требуется обновить утверждение.',
             });
-        } else if (current.version !== source.research.version) {
+        } else if (!sameVersion(current.version, source.research.version)) {
             reasons.push({
                 code: 'research_changed',
                 research: { id, version: source.research.version },
                 title: current.title || source.research.title,
                 currentVersion: current.version,
                 message: 'Исследование «' + (current.title || source.research.title)
-                    + '» изменено: в утверждении версия ' + source.research.version
-                    + ', текущая версия ' + current.version + '. Требуется обновить утверждение.',
+                    + '» изменено: в утверждении версия ' + versionLabel(source.research.version)
+                    + ', текущая версия ' + versionLabel(current.version) + '. Требуется обновить утверждение.',
             });
         }
     }
@@ -1128,5 +1173,13 @@ export function addressLabel(address: Address | null | undefined): string {
 }
 
 export function sameAddress(a: Address | null | undefined, b: Address | null | undefined): boolean {
-    return !!a && !!b && a.id === b.id && a.version === b.version;
+    return !!a && !!b && a.id === b.id && sameVersion(a.version, b.version);
+}
+
+export function materialHasNewer(material: Pick<MaterialVersion, 'version' | 'latestVersion'>): boolean {
+    if (sameVersion(material.version, material.latestVersion)) return false;
+    if (typeof material.version === 'number' && typeof material.latestVersion === 'number') {
+        return material.latestVersion > material.version;
+    }
+    return true;
 }

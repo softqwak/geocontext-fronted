@@ -41,7 +41,7 @@ async function load() {
     try {
         const snapshot = await props.api.get(props.id);
         study.value = snapshot.data;
-        const unique = new Map<string, { id: string; version: number }>();
+        const unique = new Map<string, { id: string; version: string | number }>();
         for (const question of snapshot.data.questions) {
             for (const material of question.materials) {
                 if (material.kind === 'geojson') unique.set(material.id + ':' + material.version, { id: material.id, version: material.version });

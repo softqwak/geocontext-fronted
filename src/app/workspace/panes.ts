@@ -9,7 +9,7 @@ export type Tab = {
     pane: number;
     kind: string;
     id: string;
-    version: number;
+    version: string | number;
     run: string;
     path: string;
     pinned: boolean;
@@ -33,7 +33,7 @@ export type RouteTarget = {
     kind: string;
     path: string;
     id?: string;
-    version?: number;
+    version?: string | number;
     run?: string;
 };
 

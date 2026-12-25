@@ -5,8 +5,8 @@ import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, isRouteUnavailable } from '../../api/api.ts';
 import {
     agentOf, canDerive, canSupplement, cloneMaterial, clonePolicy, cloneQuestion, cloneStatementContext,
-    fullPermissions, issuesFromFieldErrors, launchBlockReason, policyExplanation, questionEditable,
-    readinessIssues, readySummary, runStateLabels, statementContextOf, studyEditable, unfinishedRun,
+    fullPermissions, issuesFromFieldErrors, launchBlockReason, materialHasNewer, policyExplanation, questionEditable,
+    readinessIssues, readySummary, runStateLabels, sameVersion, statementContextOf, studyEditable, unfinishedRun, versionLabel,
     type AgentRef, type DivergenceView, type ExtraField, type MaterialVersion, type Policy,
     type ReadinessIssue, type ResearchApi, type ResearchQuestion, type ResearchReport, type ResearchRun,
     type ResearchStudy, type StartRunOptions, type Statement, type StatementContext,
@@ -106,7 +106,7 @@ const status = computed(() => {
     if (dirty.value) return 'Есть несохранённые изменения';
     if (!study.value) return '';
     if (study.value.status === 'draft') return 'Черновик';
-    return 'Сохранено, версия ' + study.value.version;
+    return 'Сохранено, версия ' + versionLabel(study.value.version);
 });
 const titleEditable = computed(() => !!study.value && studyEditable(study.value));
 const selectedQuestionNumber = computed(() => {
@@ -468,6 +468,10 @@ async function addQuestion(index?: number) {
         showNotice(policyExplanation(study.value, 'edit'), true);
         return;
     }
+    if (study.value.questions.length >= 1) {
+        showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы создать новый.', true);
+        return;
+    }
     const id = 'q-' + crypto.randomUUID();
     const owner = agent.value ?? study.value.owner;
     const question: ResearchQuestion = {
@@ -499,6 +503,10 @@ function duplicateQuestion(question: ResearchQuestion, index: number) {
     if (!study.value) return;
     if (!questionEditable(question) || !studyEditable(study.value)) {
         showNotice(policyExplanation(question, 'edit'), true);
+        return;
+    }
+    if (study.value.questions.length >= 1) {
+        showNotice('В исследовании может быть только один вопрос. Дублирование недоступно.', true);
         return;
     }
     const id = 'q-' + crypto.randomUUID();
@@ -635,7 +643,7 @@ function attachMaterial(questionId: string, material: MaterialVersion) {
     const copy = cloneMaterial(material);
     const index = question.materials.findIndex(item => item.id === copy.id);
     if (index >= 0) {
-        if (question.materials[index].version === copy.version) {
+        if (sameVersion(question.materials[index].version, copy.version)) {
             showNotice('Материал этой редакции уже привязан к вопросу.');
             return;
         }
@@ -654,7 +662,7 @@ function removeMaterial(question: ResearchQuestion, material: MaterialVersion) {
     }
     const target = study.value?.questions.find(item => item.id === question.id);
     if (!target) return;
-    target.materials = target.materials.filter(item => !(item.id === material.id && item.version === material.version));
+    target.materials = target.materials.filter(item => !(item.id === material.id && sameVersion(item.version, material.version)));
     changed();
     showNotice('Материал «' + material.name + '» удалён из вопроса.');
 }
@@ -670,7 +678,7 @@ function attachStatementContext(questionId: string, context: StatementContext) {
     const list = question.statements ?? [];
     const index = list.findIndex(item => item.id === copy.id);
     if (index >= 0) {
-        if (list[index].version === copy.version) {
+        if (sameVersion(list[index].version, copy.version)) {
             showNotice('Утверждение этой редакции уже добавлено к вопросу.');
             return;
         }
@@ -693,7 +701,7 @@ function removeStatementContext(question: ResearchQuestion, context: StatementCo
     }
     const target = study.value?.questions.find(item => item.id === question.id);
     if (!target) return;
-    target.statements = (target.statements ?? []).filter(item => !(item.id === context.id && item.version === context.version));
+    target.statements = (target.statements ?? []).filter(item => !(item.id === context.id && sameVersion(item.version, context.version)));
     changed();
     showNotice('Утверждение «' + context.title + '» удалено из контекста вопроса.');
 }
@@ -702,7 +710,7 @@ async function updateMaterial(question: ResearchQuestion, material: MaterialVers
         showNotice(policyExplanation(question, 'attach'), true);
         return;
     }
-    if (material.latestVersion <= material.version) return;
+    if (!materialHasNewer(material)) return;
     try {
         const fresh = await props.api.material({ id: material.id, version: material.latestVersion });
         attachMaterial(question.id, fresh);
@@ -874,6 +882,10 @@ function insertCounterpartyQuestion(source: ResearchQuestion, index?: number) {
         showNotice(policyExplanation(study.value, 'edit'), true);
         return;
     }
+    if (study.value.questions.length >= 1) {
+        showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы добавить вопрос из окружения.', true);
+        return;
+    }
     const copied = cloneQuestion(source);
     copied.id = 'q-' + crypto.randomUUID();
     if (!copied.origin) {
@@ -928,10 +940,11 @@ function onPaletteHighlight(value: { materials: MaterialVersion[]; question?: Re
 const headerMenu = computed(() => {
     const current = study.value;
     if (!current) return [];
+    const singleReason = current.questions.length !== 1 ? 'Сначала оставьте в исследовании ровно один вопрос' : '';
     const templateReason = !current.owned ? 'Шаблон сохраняется только из собственного исследования'
-        : current.status === 'draft' ? 'Сначала сохраните и подпишите исследование' : '';
+        : current.status === 'draft' ? 'Сначала сохраните и подпишите исследование' : singleReason;
     const deriveReason = current.status === 'draft' ? 'Сначала сохраните исследование'
-        : !canDerive(current) ? policyExplanation(current, 'derive') : '';
+        : !canDerive(current) ? policyExplanation(current, 'derive') : singleReason;
     const archiveReason = !current.owned ? 'Архивировать может только владелец исследования' : '';
     return [
         { id: 'template', label: 'Сохранить как шаблон', disabled: !!templateReason, reason: templateReason },
@@ -1299,14 +1312,14 @@ onUnmounted(() => {
                                         @card-dragover="onCardDragOver(question, $event)"
                                         @card-drop="onCardDrop(question, $event)"
                                         @card-dragleave="onCardDragLeave(question, $event)" />
-                                    <div class="add-between">
+                                    <div v-if="study.questions.length < 1" class="add-between">
                                         <button type="button" class="small-btn" @click="addQuestion(index + 1)">
                                             <Icon name="plus" :size="13" />Добавить вопрос
                                         </button>
                                     </div>
                                 </template>
                                 <div v-if="dropIndex === study.questions.length" class="drop-line" aria-hidden="true"></div>
-                                <button ref="addQuestionButton" type="button" class="add-question-btn"
+                                <button v-if="study.questions.length < 1" ref="addQuestionButton" type="button" class="add-question-btn"
                                     @click="addQuestion()">
                                     <Icon name="plus" :size="15" />Добавить вопрос
                                 </button>

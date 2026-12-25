@@ -23,10 +23,10 @@ const props = defineProps<{
     researchId: string;
     runId?: string;
     statementId?: string;
-    version?: number;
+    version?: string | number;
     active?: boolean;
 }>();
-const emit = defineEmits<{ expired: []; saved: [id: string, version: number] }>();
+const emit = defineEmits<{ expired: []; saved: [id: string, version: string | number] }>();
 const router = useRouter();
 
 const loading = ref(true);

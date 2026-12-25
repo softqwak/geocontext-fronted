@@ -48,7 +48,7 @@ function samePermissions(first: ResearchStudy['policy'], second: ResearchStudy['
     return first.fixed === second.fixed && sameJson(first.permissions, second.permissions);
 }
 
-function refs(value: readonly { id: string; version: number }[] | undefined) {
+function refs(value: readonly { id: string; version: string | number }[] | undefined) {
     return (value ?? []).map(item => ({ id: item.id, version: item.version }));
 }
 

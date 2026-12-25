@@ -9,9 +9,9 @@ import { ApiError } from './api.ts';
 import { isRecord, type Session } from './contract.ts';
 import {
     agentFromDid, buildStatementProposal, clonePolicy, cloneSignature, cloneStatement, cloneStatementContext,
-    cloneStatementSource, cloneStudy, computeStatementFreshness, shortDid, statementResultKeyId,
+    cloneStatementSource, cloneStudy, computeStatementFreshness, parseVersionValue, sameAddress, sameVersion, shortDid, statementResultKeyId,
     statementSourceFromReport,
-    type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty,
+    type Address, type AgentRef, type AnswerStatus, type Author, type Counterparty, type VersionValue,
     type CreateStudyInput, type DivergenceView, type MaterialContent, type MaterialKind,
     type MaterialVersion, type ModelExchange, type Permissions, type Policy, type PolicyDraft,
     type ProposeStatementInput, type ReportAnswer, type ReportEvidence, type ResearchApi, type ResearchQuestion,
@@ -68,8 +68,57 @@ function mapRights(raw: Raw): Rights {
     };
 }
 
+function mapVersion(raw: unknown): VersionValue {
+    return parseVersionValue(raw, 1);
+}
+
 function mapAddress(raw: Raw): Address {
-    return { id: String(raw.id), version: Number(raw.version) };
+    return { id: String(raw.id ?? ''), version: mapVersion(raw.versionId ?? raw.version) };
+}
+
+// Обратная запись адреса: новые версии передаются как versionId, прежние - как version.
+function wireAddress(ref: { id: string; version: VersionValue }): Raw {
+    return typeof ref.version === 'string' && !/^\d+$/.test(ref.version)
+        ? { id: ref.id, versionId: ref.version }
+        : { id: ref.id, version: Number(ref.version) };
+}
+
+function wireStatementContext(context: StatementContext): Raw {
+    return {
+        id: context.id,
+        ...(typeof context.version === 'string' && !/^\d+$/.test(context.version)
+            ? { versionId: context.version }
+            : { version: Number(context.version) }),
+        title: context.title,
+        text: context.text,
+        researchLinks: context.researchLinks.map(link => ({
+            research: wireAddress(link.research),
+            title: link.title,
+        })),
+    };
+}
+
+function mapKeyAddress(rawKey: Raw): Address {
+    return { id: String(rawKey.id ?? ''), version: mapVersion(rawKey.versionId ?? rawKey.version) };
+}
+
+function wireVersionedObject<T extends { id: string; version: VersionValue }>(value: T): Raw {
+    const { version, ...rest } = value as T & Raw;
+    return { ...rest, ...wireAddress({ id: value.id, version }) };
+}
+
+function wireStatementSource(source: StatementResultSource): Raw {
+    return {
+        ...source,
+        research: wireVersionedObject(source.research),
+        question: wireVersionedObject(source.question),
+        run: wireVersionedObject(source.run),
+        result: wireVersionedObject(source.result),
+        evidence: source.evidence.map(item => ({
+            ...item,
+            material: wireVersionedObject(item.material),
+        })),
+    };
 }
 
 function mapSignature(raw: Raw): Signature {
@@ -92,7 +141,7 @@ function mapAuthor(raw: Raw): Author {
         did: String(raw.did ?? ''),
         role: raw.role === 'coauthor' ? 'coauthor' : 'author',
         since: String(raw.since ?? ''),
-        firstVersion: Number(raw.firstVersion ?? 1),
+        firstVersion: mapVersion(raw.firstVersion),
         origin: raw.origin === 'inherited' ? 'inherited' : 'signature',
         from,
     };
@@ -102,7 +151,7 @@ function mapStatementContext(raw: Raw): StatementContext {
     const links = Array.isArray(raw.researchLinks) ? raw.researchLinks : [];
     return {
         id: String(raw.id ?? raw.statement?.id ?? ''),
-        version: Number(raw.version ?? raw.statement?.version ?? 1),
+        version: mapVersion(raw.versionId ?? raw.version ?? raw.statement?.versionId ?? raw.statement?.version),
         title: String(raw.title ?? ''),
         text: String(raw.text ?? ''),
         researchLinks: links.map((item: Raw) => ({
@@ -113,7 +162,7 @@ function mapStatementContext(raw: Raw): StatementContext {
 }
 
 function mapStatementMaterialRef(raw: Raw): StatementMaterialRef {
-    const material = isRecord(raw.material) ? mapAddress(raw.material) : { id: '', version: 1 };
+    const material = isRecord(raw.material) ? mapAddress(raw.material) : { id: '', version: 1 as VersionValue };
     return {
         fragment: String(raw.fragment ?? ''),
         material,
@@ -165,22 +214,26 @@ function mapStatementSource(raw: Raw): StatementResultSource {
     const executorName = String(runExecutor?.name ?? resultExecutor?.name ?? '');
     const resultExecutorDid = String(result.executorDid ?? executorDid);
     const resultExecutorName = String(resultExecutor?.name ?? (executorName || shortDid(resultExecutorDid)));
+    const researchAddress = mapAddress(research);
+    const questionAddress = mapAddress(question);
+    const runAddress = mapAddress(run);
+    const resultAddress = mapAddress(result);
     return {
         research: {
-            id: String(research.id ?? ''),
-            version: Number(research.version ?? 1),
+            id: researchAddress.id,
+            version: researchAddress.version,
             title: String(research.title ?? ''),
             policy: researchPolicy,
         },
         question: {
-            id: String(question.id ?? ''),
-            version: Number(question.version ?? 1),
+            id: questionAddress.id,
+            version: questionAddress.version,
             text: String(question.text ?? ''),
             authors: Array.isArray(question.authors) ? question.authors.map(mapAuthor) : [],
         },
         run: {
-            id: String(run.id ?? ''),
-            version: Number(run.version ?? 1),
+            id: runAddress.id,
+            version: runAddress.version,
             number: Number(run.number ?? 0),
             startedAt: String(run.startedAt ?? ''),
             completedAt: typeof run.completedAt === 'string' ? run.completedAt : null,
@@ -188,8 +241,8 @@ function mapStatementSource(raw: Raw): StatementResultSource {
             executor: { did: executorDid, name: executorName || shortDid(executorDid) },
         },
         result: {
-            id: String(result.id ?? ''),
-            version: Number(result.version ?? 1),
+            id: resultAddress.id,
+            version: resultAddress.version,
             createdAt: String(result.createdAt ?? ''),
             executorDid: resultExecutorDid,
             executor: {
@@ -236,13 +289,13 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     const rawStudies = new Map<string, Raw>();
     const materials = new Map<string, MaterialVersion>();
     const questions = new Map<string, ResearchQuestion>();
-    const studyVersions = new Map<string, number>();
-    const latestMaterialVersions = new Map<string, number>();
+    const studyVersions = new Map<string, VersionValue>();
+    const latestMaterialVersions = new Map<string, VersionValue>();
     const runReportAddresses = new Map<string, Address>();
     const runVersions = new Map<string, Address>();
     const reportCache = new Map<string, ResearchReport>();
     const statementCache = new Map<string, Statement>();
-    const statementVersionCache = new Map<string, number>();
+    const statementVersionCache = new Map<string, VersionValue>();
     // В API v2 нет избранного и архива подписанных исследований: это локальные
     // предпочтения интерфейса, не отправляемые на сервер.
     const localFlags = new Map<string, { favorite?: boolean; archived?: boolean }>();
@@ -372,18 +425,21 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         return items;
     }
 
-    function rememberRawMaterial(raw: Raw): MaterialVersion {
-        const key = idKey(raw.key);
+    function rememberRawMaterial(raw: Raw, asLatest = false): MaterialVersion {
+        const address = mapKeyAddress(raw.key);
+        const key = idKey(address);
         rawMaterials.set(key, raw);
         const content = mapContent(raw);
         const previous = materials.get(key);
         const authors = mapAuthors(raw);
         const author = authors[0] ? agent(authors[0].did) : agent(String(raw.homeDid ?? ''));
-        const version = Number(raw.key.version);
-        const latest = Math.max(latestMaterialVersions.get(raw.key.id) ?? 0, version);
-        latestMaterialVersions.set(raw.key.id, latest);
+        const version = address.version;
+        let latest = latestMaterialVersions.get(address.id);
+        if (asLatest || latest === undefined) latest = version;
+        else if (typeof latest === 'number' && typeof version === 'number' && version > latest) latest = version;
+        latestMaterialVersions.set(address.id, latest);
         const mapped: MaterialVersion = {
-            id: String(raw.key.id),
+            id: address.id,
             version,
             latestVersion: latest,
             homeDid: String(raw.homeDid ?? ''),
@@ -429,14 +485,15 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     }
 
     function rememberRawQuestion(raw: Raw): ResearchQuestion {
-        const key = idKey(raw.key);
+        const address = mapKeyAddress(raw.key);
+        const key = idKey(address);
         rawQuestions.set(key, raw);
         const content = (isRecord(raw.content) ? raw.content : {}) as Raw;
         const materialRefs: Address[] = Array.isArray(content.materials) ? content.materials.map(mapAddress) : [];
         const materialList = materialRefs.map(ref => materials.get(idKey(ref))).filter((item): item is MaterialVersion => !!item);
         const mapped: ResearchQuestion = {
-            id: String(raw.key.id),
-            version: Number(raw.key.version),
+            id: address.id,
+            version: address.version,
             homeDid: String(raw.homeDid ?? ''),
             text: String(content.text ?? ''),
             materials: materialList,
@@ -480,8 +537,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
     function mapStudySummary(raw: Raw, origin: ResearchStudy['origin'] = { kind: 'empty' }): ResearchStudy {
         const content = (isRecord(raw.content) ? raw.content : {}) as Raw;
         const questionRefs: Address[] = Array.isArray(content.questions) ? content.questions.map(mapAddress) : [];
+        const address = mapKeyAddress(raw.key);
         const homeDid = String(raw.homeDid ?? '');
-        const flags = localFlags.get(String(raw.key.id));
+        const flags = localFlags.get(address.id);
         const policy = mapPolicy(raw.policy ?? {});
         const rights = mapRights(raw.rights ?? {});
         const authors = mapAuthors(raw);
@@ -500,8 +558,8 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             }
         }
         return {
-            id: String(raw.key.id),
-            version: Number(raw.key.version),
+            id: address.id,
+            version: address.version,
             title: String(content.title ?? ''),
             questions: questionRefs.map(ref => ({
                 ...ref, homeDid, text: '', materials: [], authors: [], editorDid: null,
@@ -537,7 +595,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         const resolvedQuestions = await Promise.all(questionRefs.map(ref => getQuestion(ref)));
         const base = mapStudySummary(raw, origin ?? { kind: isRecord(raw.derivedFrom) ? 'copy' : 'empty' });
         base.questions = resolvedQuestions;
-        const key = idKey(raw.key);
+        const key = idKey({ id: base.id, version: base.version });
         rawStudies.set(key, raw);
         studyVersions.set(base.id, base.version);
         const etag = raw.etag || ('"' + base.version + '"');
@@ -549,23 +607,27 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         const questionsRaw = Array.isArray(content.questions) ? content.questions : [];
         const snapshotQuestions: RunQuestionSnapshot[] = questionsRaw.map((item: Raw) => {
             const authors = mapAuthors(item);
+            const questionAddress = mapAddress(isRecord(item.question) ? item.question : {});
             return {
-                id: String(item.question?.id ?? ''),
-                version: Number(item.question?.version ?? 1),
+                id: questionAddress.id,
+                version: questionAddress.version,
                 position: Number(item.position ?? 0),
                 text: String(item.text ?? ''),
                 authors,
                 policy: mapPolicy(item.policy ?? {}),
                 statements: Array.isArray(item.statements) ? item.statements.map(mapStatementContext) : undefined,
-                materials: (Array.isArray(item.materials) ? item.materials : []).map((material: Raw) => ({
-                    id: String(material.material?.id ?? ''),
-                    version: Number(material.material?.version ?? 1),
+                materials: (Array.isArray(item.materials) ? item.materials : []).map((material: Raw) => {
+                    const materialAddress = mapAddress(isRecord(material.material) ? material.material : {});
+                    return {
+                    id: materialAddress.id,
+                    version: materialAddress.version,
                     title: String(material.title ?? ''),
                     kind: material.kind === 'geojson' ? 'geojson' as const : 'document' as const,
                     authors: mapAuthors(material),
                     policy: mapPolicy(material.policy ?? {}),
                     payloadHash: String(material.payloadHash ?? ''),
-                })),
+                    };
+                }),
             };
         });
         const state: RunState = ['queued', 'running', 'succeeded', 'failed'].includes(content.state)
@@ -574,15 +636,17 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         const completedAt = typeof content.completedAt === 'string' ? content.completedAt : null;
         const executorDid = String(content.executorDid ?? raw.homeDid ?? '');
         const report = isRecord(content.report) ? mapAddress(content.report) : null;
-        const runId = String(raw.key.id);
-        const version = Number(raw.key.version);
+        const runAddress = mapKeyAddress(raw.key);
+        const runId = runAddress.id;
+        const version = runAddress.version;
+        const researchAddress = mapAddress(isRecord(content.research) ? content.research : {});
         const number = fallbackNumber ?? 0;
         const signatures = mapSignatures(raw);
         const signature = [...signatures].reverse().find(item => item.role === 'author' || item.role === 'coauthor') ?? signatures[signatures.length - 1];
         const result: ResearchRun = {
             id: runId, version, number,
-            researchId: String(content.research?.id ?? ''),
-            researchVersion: Number(content.research?.version ?? 1),
+            researchId: researchAddress.id,
+            researchVersion: researchAddress.version,
             state, startedAt, completedAt, createdAt: startedAt, updatedAt: completedAt ?? startedAt,
             executor: agent(executorDid), executorDid,
             signature,
@@ -672,8 +736,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         const executorDid = String(content.executorDid ?? raw.homeDid ?? '');
         const signatures = mapSignatures(raw);
         const signature = [...signatures].reverse().find(item => item.role === 'author' || item.role === 'coauthor') ?? signatures[signatures.length - 1];
+        const reportAddress = mapKeyAddress(raw.key);
         const result: ResearchReport = {
-            id: String(raw.key.id), version: Number(raw.key.version), homeDid: String(raw.homeDid ?? ''),
+            id: reportAddress.id, version: reportAddress.version, homeDid: String(raw.homeDid ?? ''),
             runId: run.id, run,
             researchId: research.id, research,
             researchTitle: String(content.researchTitle ?? ''),
@@ -704,10 +769,12 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
 
     function mapStatementRaw(raw: Raw): Statement {
         const content = isRecord(raw.content) ? raw.content : {};
-        const key = isRecord(raw.key) ? raw.key : { id: raw.id, version: raw.version ?? 1 };
+        const address = isRecord(raw.key)
+            ? mapAddress(raw.key)
+            : mapAddress({ id: raw.id, version: raw.version });
         const sourceResults = Array.isArray(content.results) ? content.results : Array.isArray(raw.results) ? raw.results : [];
-        const id = String(key.id ?? raw.id ?? '');
-        const version = Number(key.version ?? raw.version ?? 1);
+        const id = address.id;
+        const version = address.version;
         const homeDid = String(raw.homeDid ?? '');
         const authors = mapAuthors(raw);
         const names = new Map(authors.map(author => [author.did, author.name ?? '']));
@@ -759,11 +826,13 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         };
     }
 
-    function rememberStatement(raw: Raw, headerEtag?: string): Statement {
+    function rememberStatement(raw: Raw, headerEtag?: string, updateLatest = true): Statement {
         const mapped = mapStatementRaw(raw);
         if (headerEtag && !mapped.etag) mapped.etag = headerEtag;
         statementCache.set(idKey(mapped), mapped);
-        statementVersionCache.set(mapped.id, Math.max(statementVersionCache.get(mapped.id) ?? 0, mapped.version));
+        if (updateLatest || !statementVersionCache.has(mapped.id)) {
+            statementVersionCache.set(mapped.id, mapped.version);
+        }
         return mapped;
     }
 
@@ -774,10 +843,13 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
 
     async function resolveStatementAddress(ref: Address | string): Promise<Address> {
         if (typeof ref !== 'string') return { id: ref.id, version: ref.version };
-        const [rawId, rawVersion] = ref.split(':');
-        if (rawVersion) return { id: rawId, version: Number(rawVersion) };
+        const separator = ref.indexOf(':');
+        if (separator >= 0) {
+            return { id: ref.slice(0, separator), version: mapVersion(ref.slice(separator + 1)) };
+        }
+        const rawId = ref;
         const known = statementVersionCache.get(rawId);
-        if (known) return { id: rawId, version: known };
+        if (known !== undefined) return { id: rawId, version: known };
         const listItems = await listStatements();
         const found = listItems.find(item => item.id === rawId);
         if (!found) throw new ApiError(404, 'not_found');
@@ -788,7 +860,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         return paginate('/statements', { scope: 'accessible', limit: '100' }, item => {
             const mapped = mapStatementRaw(item);
             statementCache.set(idKey(mapped), mapped);
-            statementVersionCache.set(mapped.id, Math.max(statementVersionCache.get(mapped.id) ?? 0, mapped.version));
+            statementVersionCache.set(mapped.id, mapped.version);
             return mapped;
         });
     }
@@ -878,9 +950,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         return mapped;
     }
 
-    async function resolveStudyVersion(id: string): Promise<number> {
+    async function resolveStudyVersion(id: string): Promise<VersionValue> {
         const cached = studyVersions.get(id);
-        if (cached) return cached;
+        if (cached !== undefined) return cached;
         const available = await list();
         const found = available.find(study => study.id === id);
         if (!found) throw new ApiError(404, 'not_found');
@@ -907,6 +979,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             researchEtag = response.etag || researchRaw.etag || etag;
         }
         if (researchEtag !== etag) throw new ApiError(412, 'version_conflict');
+        if (input.questions.length !== 1) {
+            throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
+        }
         const currentContent = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
         const currentQuestionRefs: Address[] = Array.isArray(currentContent.questions)
             ? currentContent.questions.map(mapAddress) : [];
@@ -914,16 +989,14 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         const currentTitle = String(currentContent.title ?? '');
 
         const hadQuestion = new Set(currentQuestionRefs.map(ref => ref.id));
-        let desiredAddresses: Address[] = currentQuestionRefs.map(ref => ({ ...ref }));
 
         async function updateResearchRaw(response: Raw, responseEtag?: string) {
             researchRaw = response;
-            researchVersion = Number(response.key.version);
+            const key = mapKeyAddress(response.key);
+            researchVersion = key.version;
             researchEtag = responseEtag || response.etag || ('"' + researchVersion + '"');
             rawStudies.set(idKey({ id: researchId, version: researchVersion }), response);
             studyVersions.set(researchId, researchVersion);
-            const content = (isRecord(response.content) ? response.content : {}) as Raw;
-            desiredAddresses = Array.isArray(content.questions) ? content.questions.map(mapAddress) : desiredAddresses;
         }
 
         async function applyQuestionEdits(source: ResearchQuestion): Promise<Address | null> {
@@ -950,11 +1023,12 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 currentEtag = fetched.etag || currentRaw.etag;
             }
             async function saveQuestionResponse(response: Raw, headerEtag?: string) {
-                rawQuestions.set(idKey(response.key), response);
+                const address = mapKeyAddress(response.key);
+                rawQuestions.set(idKey(address), response);
                 await Promise.all((isRecord(response.content) && Array.isArray(response.content.materials)
                     ? response.content.materials.map(mapAddress) : []).map(ref => getMaterial(ref).catch(() => undefined)));
                 rememberRawQuestion(response);
-                currentAddr = { id: String(response.key.id), version: Number(response.key.version) };
+                currentAddr = address;
                 currentRaw = response;
                 currentEtag = headerEtag || response.etag || currentEtag;
             }
@@ -965,13 +1039,13 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             if (textChanged || statementsChanged) {
                 const payload: Raw = {};
                 if (textChanged) payload.text = source.text;
-                if (statementsChanged) payload.statements = newStatements;
+                if (statementsChanged) payload.statements = newStatements.map(wireStatementContext);
                 const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version,
                     'PUT', payload, { 'If-Match': currentEtag! });
                 await saveQuestionResponse(response.data, response.etag);
             }
             const sameIds = oldRefs.length === newRefs.length
-                && oldRefs.every((ref, index) => ref.id === newRefs[index].id && ref.version === newRefs[index].version);
+                && oldRefs.every((ref, index) => ref.id === newRefs[index].id && sameVersion(ref.version, newRefs[index].version));
             if (!sameIds) {
                 const oldById = new Map(oldRefs.map(ref => [ref.id, ref]));
                 const newById = new Map(newRefs.map(ref => [ref.id, ref]));
@@ -986,11 +1060,11 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                     const previous = oldById.get(ref.id);
                     if (!previous) {
                         const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
-                            + '/materials', 'POST', { material: ref }, { 'If-Match': currentEtag! });
+                            + '/materials', 'POST', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
                         await saveQuestionResponse(response.data, response.etag);
-                    } else if (previous.version !== ref.version) {
+                    } else if (!sameVersion(previous.version, ref.version)) {
                         const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
-                            + '/materials/' + encodeURIComponent(ref.id), 'PUT', { material: ref }, { 'If-Match': currentEtag! });
+                            + '/materials/' + encodeURIComponent(ref.id), 'PUT', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
                         await saveQuestionResponse(response.data, response.etag);
                     }
                 }
@@ -998,115 +1072,62 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             return currentAddr;
         }
 
-        // Сначала изменяем уже существующие вопросы и материалы.
-        const updatedAddresses = new Map<string, Address>();
-        for (const question of input.questions) {
-            if (hadQuestion.has(question.id)) {
-                const addr = await applyQuestionEdits(question);
-                if (addr) updatedAddresses.set(question.id, addr);
-            }
+        const question = input.questions[0];
+        let finalAddress: Address;
+        if (hadQuestion.has(question.id)) {
+            finalAddress = await applyQuestionEdits(question) ?? { id: question.id, version: question.version };
+        } else if (question.origin?.sourceQuestionId && question.origin.sourceVersion) {
+            const linkedRef = { id: question.origin.sourceQuestionId, version: question.origin.sourceVersion };
+            const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion + '/questions/link',
+                'POST', { question: wireAddress(linkedRef) }, { 'If-Match': researchEtag });
+            await updateResearchRaw(response.data, response.etag);
+            const rawQuestion = await getRawQuestion(linkedRef).catch(() => undefined);
+            if (rawQuestion) rememberRawQuestion(rawQuestion);
+            finalAddress = linkedRef;
+        } else {
+            const payload: Raw = {
+                text: question.text,
+                materials: question.materials.map(material => wireAddress(material)),
+            };
+            if (question.statements?.length) payload.statements = question.statements.map(wireStatementContext);
+            const explicitPolicy = question.policy.origin.kind === 'author_explicit'
+                || JSON.stringify(question.policy.permissions) !== JSON.stringify(currentResearchPolicy.permissions);
+            if (explicitPolicy) payload.policy = { permissions: question.policy.permissions };
+            const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion + '/questions',
+                'POST', payload, { 'If-Match': researchEtag, 'Idempotency-Key': newKey() });
+            const result = isRecord(response.data) ? response.data as Raw : {};
+            if (!isRecord(result.question)) throw new ApiError(502, 'unsupported_response');
+            const questionRaw = result.question as Raw;
+            const questionAddress = mapKeyAddress(questionRaw.key);
+            rawQuestions.set(idKey(questionAddress), questionRaw);
+            const refs = isRecord(questionRaw.content) && Array.isArray(questionRaw.content.materials)
+                ? questionRaw.content.materials.map(mapAddress) : [];
+            await Promise.all(refs.map(ref => getMaterial(ref).catch(() => undefined)));
+            rememberRawQuestion(questionRaw);
+            finalAddress = questionAddress;
+            if (isRecord(result.research)) await updateResearchRaw(result.research, response.etag);
         }
 
-        // Добавляем новые вопросы: ссылку из окружения или новый подписанный вопрос.
-        for (const question of input.questions) {
-            if (hadQuestion.has(question.id)) continue;
-            if (question.origin?.sourceQuestionId && question.origin.sourceVersion) {
-                const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion + '/questions/link',
-                    'POST', { question: { id: question.origin.sourceQuestionId, version: question.origin.sourceVersion } },
-                    { 'If-Match': researchEtag });
-                await updateResearchRaw(response.data, response.etag);
-                const linkedRef = { id: question.origin.sourceQuestionId, version: question.origin.sourceVersion };
-                const rawQuestion = await getRawQuestion(linkedRef).catch(() => undefined);
-                if (rawQuestion) rememberRawQuestion(rawQuestion);
-                updatedAddresses.set(question.id, linkedRef);
-            } else {
-                const payload: Raw = {
-                    text: question.text,
-                    materials: question.materials.map(material => ({ id: material.id, version: material.version })),
-                };
-                if (question.statements?.length) payload.statements = question.statements.map(cloneStatementContext);
-                const explicitPolicy = question.policy.origin.kind === 'author_explicit'
-                    || JSON.stringify(question.policy.permissions) !== JSON.stringify(currentResearchPolicy.permissions);
-                if (explicitPolicy) payload.policy = { permissions: question.policy.permissions };
-                const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion + '/questions',
-                    'POST', payload, { 'If-Match': researchEtag, 'Idempotency-Key': newKey() });
-                const result = isRecord(response.data) ? response.data as Raw : {};
-                if (isRecord(result.question)) {
-                    const questionRaw = result.question as Raw;
-                    rawQuestions.set(idKey(questionRaw.key), questionRaw);
-                    const refs = isRecord(questionRaw.content) && Array.isArray(questionRaw.content.materials)
-                        ? questionRaw.content.materials.map(mapAddress) : [];
-                    await Promise.all(refs.map(ref => getMaterial(ref).catch(() => undefined)));
-                    rememberRawQuestion(questionRaw);
-                    updatedAddresses.set(question.id, mapAddress(questionRaw.key));
-                }
-                if (isRecord(result.research)) await updateResearchRaw(result.research, response.etag);
-            }
-        }
-
-        // Важно: операции вопросов выше не меняют research; собираем итоговый состав и порядок.
-        const desired: Address[] = [];
-        for (const question of input.questions) {
-            const updated = updatedAddresses.get(question.id);
-            if (updated) desired.push(updated);
-            else if (hadQuestion.has(question.id)) desired.push({ id: question.id, version: question.version });
-        }
-        // Если исследование уже обновлено добавлением вопросов, сохраняем порядок из input.
         const researchContentNow = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
-        const currentAfterAdd: Address[] = Array.isArray(researchContentNow.questions)
-            ? researchContentNow.questions.map(mapAddress) : desiredAddresses;
-        const currentAfterAddById = new Map(currentAfterAdd.map(ref => [ref.id, ref]));
-        const finalAddresses = input.questions.map(question => {
-            const updated = updatedAddresses.get(question.id);
-            if (updated) return updated;
-            if (question.origin?.sourceQuestionId && question.origin.sourceVersion) {
-                return { id: question.origin.sourceQuestionId, version: question.origin.sourceVersion };
-            }
-            return currentAfterAddById.get(question.id) ?? { id: question.id, version: question.version };
-        });
-
+        const currentAfterQuestion: Address[] = Array.isArray(researchContentNow.questions)
+            ? researchContentNow.questions.map(mapAddress) : [];
         const oldTitle = String(researchContentNow.title ?? currentTitle);
         const oldAdditional = researchContentNow.additionalFields;
         const newAdditional = input.extraFields ?? {};
         const titleChanged = oldTitle !== input.title;
-        const compositionChanged = finalAddresses.length !== currentAfterAdd.length
-            || finalAddresses.some((ref, index) => {
-                const current = currentAfterAdd[index];
-                return !current || current.id !== ref.id || current.version !== ref.version;
-            });
+        const compositionChanged = currentAfterQuestion.length !== 1
+            || !sameAddress(currentAfterQuestion[0], finalAddress);
         const extraChanged = JSON.stringify(oldAdditional ?? {}) !== JSON.stringify(newAdditional);
         if (titleChanged || compositionChanged || extraChanged) {
             const payload: Raw = {};
             if (titleChanged) payload.title = input.title;
-            if (compositionChanged || finalAddresses.length !== currentAfterAdd.length) payload.questions = finalAddresses;
+            if (compositionChanged) payload.questions = [wireAddress(finalAddress)];
             if (extraChanged) {
                 if (Object.keys(newAdditional).length) payload.additionalFields = newAdditional;
                 else payload.clearAdditionalFields = true;
             }
             const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion,
                 'PUT', payload, { 'If-Match': researchEtag });
-            await updateResearchRaw(response.data, response.etag);
-        }
-        // Если research не менялся, но обновились версии вопросов, ссылки всё равно нужно зафиксировать.
-        if (!titleChanged && !compositionChanged && !extraChanged) {
-            const refsNeedUpdate = finalAddresses.some((ref, index) => {
-                const current = currentAfterAdd[index];
-                return current && (current.id !== ref.id || current.version !== ref.version);
-            });
-            if (refsNeedUpdate) {
-                const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion,
-                    'PUT', { questions: finalAddresses }, { 'If-Match': researchEtag });
-                await updateResearchRaw(response.data, response.etag);
-            }
-        }
-        // Проверяем необходимость обновить ссылки даже когда заголовок менялся.
-        const nowContent = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
-        const nowRefs: Address[] = Array.isArray(nowContent.questions) ? nowContent.questions.map(mapAddress) : [];
-        const refsStillDifferent = finalAddresses.length !== nowRefs.length
-            || finalAddresses.some((ref, index) => ref.id !== nowRefs[index].id || ref.version !== nowRefs[index].version);
-        if (refsStillDifferent) {
-            const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion,
-                'PUT', { questions: finalAddresses }, { 'If-Match': researchEtag });
             await updateResearchRaw(response.data, response.etag);
         }
         return hydrateStudy(researchRaw);
@@ -1133,14 +1154,14 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             const payload: Raw = input.kind === 'empty'
                 ? { mode: 'empty', ...(input.title ? { title: input.title } : {}) }
                 : input.kind === 'template'
-                    ? { mode: 'template', template: { id: input.id, version: input.version } }
-                    : { mode: 'copy', sourceResearch: { id: input.id, version: input.version } };
+                    ? { mode: 'template', template: wireAddress({ id: input.id, version: input.version }) }
+                    : { mode: 'copy', sourceResearch: wireAddress({ id: input.id, version: input.version }) };
             const response = await json<Raw>('/research/start', 'POST', payload, { 'Idempotency-Key': newKey() });
             const result = response.data;
             const researchRaw = result.research as Raw;
             if (isRecord(result.question)) {
                 const questionRaw = result.question as Raw;
-                rawQuestions.set(idKey(questionRaw.key), questionRaw);
+                rawQuestions.set(idKey(mapKeyAddress(questionRaw.key)), questionRaw);
                 const refs = isRecord(questionRaw.content) && Array.isArray(questionRaw.content.materials)
                     ? questionRaw.content.materials.map(mapAddress) : [];
                 await Promise.all(refs.map(ref => getMaterial(ref).catch(() => undefined)));
@@ -1198,13 +1219,12 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             if (!questionEtag) throw new ApiError(400, 'invalid_request');
             const response = await json<Raw>('/objects/' + encodeURIComponent(question.id) + '/' + question.version + '/coauthor',
                 'POST', undefined, { 'If-Match': questionEtag });
-            rawQuestions.set(idKey(response.data.key), response.data);
+            const newAddress = mapKeyAddress(response.data.key);
+            rawQuestions.set(idKey(newAddress), response.data);
             await Promise.all((isRecord(response.data.content) && Array.isArray(response.data.content.materials)
                 ? response.data.content.materials.map(mapAddress) : []).map(ref => getMaterial(ref).catch(() => undefined)));
             rememberRawQuestion(response.data);
-            const newAddress = mapAddress(response.data.key);
-            const questionsPayload = snapshot.data.questions.map(item =>
-                item.id === questionId ? newAddress : { id: item.id, version: item.version });
+            const questionsPayload = [wireAddress(newAddress)];
             const researchRaw = rawStudies.get(idKey({ id, version: snapshot.data.version }));
             const researchEtag = researchRaw?.etag || snapshot.etag;
             const researchResponse = await json<Raw>('/research/' + encodeURIComponent(id) + '/' + snapshot.data.version,
@@ -1219,9 +1239,10 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 const policy = mapPolicy(item.policy ?? {});
                 const rights = mapRights(item.rights ?? {});
                 const title = String(content.title ?? '');
-                templateTitles.set(String(item.key.id), title);
+                const address = mapKeyAddress(item.key);
+                templateTitles.set(address.id, title);
                 const result: ResearchTemplate = {
-                    id: String(item.key.id), version: Number(item.key.version), homeDid: homeDid,
+                    id: address.id, version: address.version, homeDid: homeDid,
                     title, description: undefined,
                     questions: questionRefs.map(ref => ({
                         ...ref, homeDid, text: '', materials: [], authors: [], editorDid: null,
@@ -1247,9 +1268,10 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             const policy = mapPolicy(item.policy ?? {});
             const rights = mapRights(item.rights ?? {});
             const title = String(content.title ?? '');
-            templateTitles.set(String(item.key.id), title);
+            const address = mapKeyAddress(item.key);
+            templateTitles.set(address.id, title);
             return {
-                id: String(item.key.id), version: Number(item.key.version), homeDid,
+                id: address.id, version: address.version, homeDid,
                 title, questions: questionRefs.map(ref => ({
                     ...ref, homeDid, text: '', materials: [], authors: [], editorDid: null,
                     signatures: [], policy, rights, status: 'signed' as const, previous: null,
@@ -1278,7 +1300,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 if (!isRecord(item.object)) continue;
                 const object = item.object as Raw;
                 if (object.type === 'material') {
-                    rawMaterials.set(idKey(object.key), object);
+                    rawMaterials.set(idKey(mapAddress(object.key)), object);
                     rememberRawMaterial(object);
                 }
             }
@@ -1292,7 +1314,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                     byDid.set(did, counterparty);
                 }
                 if (object.type === 'material') {
-                    const mapped = materials.get(idKey(object.key));
+                    const mapped = materials.get(idKey(mapAddress(object.key)));
                     if (mapped) counterparty.materials.push(mapped);
                 } else if (object.type === 'question') {
                     const question = await getQuestion(mapAddress(object.key));
@@ -1308,16 +1330,16 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
         },
         async library() {
             return paginate('/search', { type: 'material', scope: 'own', limit: '100' }, (item: Raw) => {
-                rawMaterials.set(idKey(item.key), item);
-                return rememberRawMaterial(item);
+                rawMaterials.set(idKey(mapAddress(item.key)), item);
+                return rememberRawMaterial(item, true);
             });
         },
         async searchLibrary(query, _mode) {
             const params: Record<string, string> = { type: 'material', scope: 'own', limit: '100' };
             if (query.trim()) params.q = query.trim();
             return paginate('/search', params, (item: Raw) => {
-                rawMaterials.set(idKey(item.key), item);
-                return rememberRawMaterial(item);
+                rawMaterials.set(idKey(mapAddress(item.key)), item);
+                return rememberRawMaterial(item, true);
             });
         },
         async material(ref) {
@@ -1348,8 +1370,8 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 policy: { permissions: policyDraft.permissions },
             };
             const response = await json<Raw>('/materials', 'POST', payload, { 'Idempotency-Key': newKey() });
-            rawMaterials.set(idKey(response.data.key), response.data);
-            return rememberRawMaterial(response.data);
+            rawMaterials.set(idKey(mapKeyAddress(response.data.key)), response.data);
+            return rememberRawMaterial(response.data, true);
         },
         async startRun(id, version, options = {}) {
             const response = await json<Raw>('/research/' + encodeURIComponent(id) + '/' + version + '/runs',
@@ -1417,11 +1439,13 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             const key = runRef;
             const cached = reportCache.get(key);
             if (cached) return cached;
-            let reportAddress = runReportAddresses.get(runRef.split(':')[0]);
-            if (runRef.includes(':')) {
-                const [runId, runVersion] = runRef.split(':');
+            const separator = runRef.indexOf(':');
+            const runId = separator >= 0 ? runRef.slice(0, separator) : runRef;
+            let reportAddress = runReportAddresses.get(runId);
+            if (separator >= 0) {
+                const runVersion = mapVersion(runRef.slice(separator + 1));
                 if (!reportAddress) {
-                    const runRaw = await getRawRun({ id: runId, version: Number(runVersion) });
+                    const runRaw = await getRawRun({ id: runId, version: runVersion });
                     const content = isRecord(runRaw.content) ? runRaw.content : {};
                     if (isRecord(content.report)) reportAddress = mapAddress(content.report);
                     if (!reportAddress) throw new ApiError(409, 'conflict');
@@ -1485,7 +1509,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 statement = cached;
             } else {
                 const raw = await getRawStatement(address);
-                statement = rememberStatement(raw);
+                statement = rememberStatement(raw, undefined, false);
             }
             return statementSnapshotFor(statement);
         },
@@ -1541,7 +1565,7 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
                 const run = await api.run(key.run).catch(() => undefined);
                 const report = await api.report(key.run.id + ':' + key.run.version);
                 const answer = report.answers.find(item => item.question.id === key.question.id
-                    && item.question.version === key.question.version)
+                    && sameVersion(item.question.version, key.question.version))
                     ?? report.answers.find(item => item.question.id === key.question.id);
                 if (!answer) throw new ApiError(404, 'not_found');
                 const built = await statementSourcesForReport(report, [answer], run);
@@ -1553,8 +1577,8 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             const payload: Raw = {
                 title: proposal.title,
                 text: proposal.text,
-                results: proposal.results.map(cloneStatementSource),
-                ...(proposal.basedOn ? { basedOn: { id: proposal.basedOn.id, version: proposal.basedOn.version } } : {}),
+                results: proposal.results.map(wireStatementSource),
+                ...(proposal.basedOn ? { basedOn: wireAddress(proposal.basedOn) } : {}),
             };
             if (policyDraft) payload.policy = { permissions: { ...policyDraft.permissions } };
             const response = await json<Raw>('/statements', 'POST', payload, { 'Idempotency-Key': newKey() });

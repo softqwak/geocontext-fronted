@@ -73,18 +73,21 @@ test('Explicit save creates one full version and repeated save without changes a
     draft.markChanged();
     assert.equal(draft.dirty.value, true);
 
+    assert.match(String(empty.data.version), /^[0-9a-f-]{36}$/i);
     assert.equal(await draft.save(), true);
     assert.equal(saves(), 1);
     assert.equal(draft.dirty.value, false);
     let latest = await research.get(empty.data.id);
-    assert.equal(latest.data.version, empty.data.version + 1);
+    assert.notEqual(latest.data.version, empty.data.version);
+    assert.equal(latest.data.previous?.version, empty.data.version);
     assert.equal(latest.data.title, 'Итоговое название');
     assert.equal(latest.data.questions[0].text, 'Полный текст вопроса');
 
+    const savedVersion = latest.data.version;
     assert.equal(await draft.save(), true);
     assert.equal(saves(), 1);
     latest = await research.get(empty.data.id);
-    assert.equal(latest.data.version, empty.data.version + 1);
+    assert.equal(latest.data.version, savedVersion);
 });
 
 test('Cancel edits restores the last saved version for existing and new studies', async () => {
@@ -118,7 +121,7 @@ test('Cancel edits restores the last saved version for existing and new studies'
     const latest = await research.get(empty.data.id);
     assert.equal(latest.data.title, '');
     assert.equal(latest.data.questions[0].text, '');
-    assert.equal(latest.data.version, 1);
+    assert.equal(latest.data.version, empty.data.version);
     assert.equal(saves(), 0);
 });
 
@@ -158,7 +161,8 @@ test('Failed explicit save keeps local input editable for correction or retry', 
     mode = 'ok';
     assert.equal(await draft.save(), true);
     const latest = await research.get(empty.data.id);
-    assert.equal(latest.data.version, empty.data.version + 1);
+    assert.notEqual(latest.data.version, empty.data.version);
+    assert.equal(latest.data.previous?.version, empty.data.version);
     assert.equal(latest.data.questions[0].text, 'Исправленный текст');
     assert.equal(draft.dirty.value, false);
     assert.equal(draft.saveError.value, '');
@@ -187,11 +191,12 @@ test('Retry after a lost save response does not create a duplicate version', asy
 
     assert.equal(await draft.save(), false);
     assert.equal(draft.dirty.value, true);
-    assert.equal((await research.get(empty.data.id)).data.version, empty.data.version + 1);
+    const savedVersion = (await research.get(empty.data.id)).data.version;
+    assert.notEqual(savedVersion, empty.data.version);
 
     assert.equal(await draft.save(), true);
     const latest = await research.get(empty.data.id);
-    assert.equal(latest.data.version, empty.data.version + 1);
+    assert.equal(latest.data.version, savedVersion);
     assert.equal(latest.data.title, 'Один раз');
     assert.equal(latest.data.questions[0].text, 'Текст после потери ответа');
     assert.equal(draft.dirty.value, false);

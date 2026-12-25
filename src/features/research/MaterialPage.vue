@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api/api.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    indexStatusLabels, materialKindLabels,
+    indexStatusLabels, materialKindLabels, versionLabel,
     type MaterialContent, type MaterialVersion, type ResearchApi,
 } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
@@ -15,7 +15,7 @@ import Icon from '../../shared/Icon.vue';
 const props = defineProps<{
     api: ResearchApi;
     id: string;
-    version: number;
+    version: string | number;
     active?: boolean;
 }>();
 const emit = defineEmits<{ expired: []; loaded: [name: string] }>();
@@ -53,6 +53,7 @@ async function load() {
     shapes.value = [];
     try {
         const ref = { id: props.id, version: props.version || 1 };
+        if (!ref.version) throw new ApiError(404, 'not_found');
         const [loadedMaterial, loadedContent] = await Promise.all([
             props.api.material(ref),
             props.api.materialContent(ref),
@@ -112,7 +113,7 @@ watch(() => [props.id, props.version] as const, () => { void load(); }, { immedi
                             <Icon :name="material.kind === 'geojson' ? 'map' : 'file-text'" :size="14" />
                             {{ materialKindLabels[material.kind] }}
                         </span>
-                        <span class="edition-badge">редакция {{ material.version }} из {{ material.latestVersion }}</span>
+                        <span class="edition-badge">редакция {{ versionLabel(material.version) }} из {{ versionLabel(material.latestVersion) }}</span>
                         <span v-if="material.indexStatus" class="edition-badge" :class="'index-' + material.indexStatus">
                             {{ indexStatusLabels[material.indexStatus] }}
                         </span>
@@ -147,18 +148,18 @@ watch(() => [props.id, props.version] as const, () => { void load(); }, { immedi
                         <dt>ID материала</dt>
                         <dd><code class="identifier">{{ material.id }}</code></dd>
                         <dt>Редакция</dt>
-                        <dd>{{ material.version }} из {{ material.latestVersion }}</dd>
+                        <dd>{{ versionLabel(material.version) }} из {{ versionLabel(material.latestVersion) }}</dd>
                         <template v-if="material.etag">
                             <dt>ETag</dt>
                             <dd><code class="identifier">{{ material.etag }}</code></dd>
                         </template>
                         <template v-if="material.previous">
                             <dt>Предыдущая редакция</dt>
-                            <dd>{{ material.previous.id }}, редакция {{ material.previous.version }}</dd>
+                            <dd>{{ material.previous.id }}, редакция {{ versionLabel(material.previous.version) }}</dd>
                         </template>
                         <template v-if="material.derivedFrom">
                             <dt>Производный от</dt>
-                            <dd>{{ material.derivedFrom.id }}, редакция {{ material.derivedFrom.version }}</dd>
+                            <dd>{{ material.derivedFrom.id }}, редакция {{ versionLabel(material.derivedFrom.version) }}</dd>
                         </template>
                         <template v-if="material.sha256">
                             <dt>SHA-256</dt>

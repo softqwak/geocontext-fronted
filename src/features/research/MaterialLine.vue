@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
-    indexStatusLabels, materialKindLabels,
+    indexStatusLabels, materialHasNewer, materialKindLabels, versionLabel,
     type MaterialVersion,
 } from '../../api/research-model.ts';
 import AuthorChip from './AuthorChip.vue';
@@ -29,7 +29,7 @@ const emit = defineEmits<{
     remove: [material: MaterialVersion];
 }>();
 const signature = computed(() => props.material.signatures.at(-1));
-const hasUpdate = computed(() => props.material.latestVersion > props.material.version);
+const hasUpdate = computed(() => materialHasNewer(props.material));
 </script>
 
 <template>
@@ -41,7 +41,7 @@ const hasUpdate = computed(() => props.material.latestVersion > props.material.v
             <div class="material-line__title">
                 <button type="button" class="link-btn" :title="'Открыть предпросмотр: ' + material.name"
                     @click="emit('preview', material)">{{ material.name }}</button>
-                <span class="material-line__version">ред. {{ material.version }}</span>
+                <span class="material-line__version">ред. {{ versionLabel(material.version) }}</span>
                 <span v-if="material.kind === 'geojson' && material.hasGeometry" class="status-pill success" title="Есть геометрия">
                     <Icon name="map" :size="11" />Геометрия
                 </span>
@@ -58,10 +58,10 @@ const hasUpdate = computed(() => props.material.latestVersion > props.material.v
                     <Icon name="map" :size="13" />Показать на карте
                 </button>
                 <template v-if="hasUpdate">
-                    <small>Доступна редакция {{ material.latestVersion }}</small>
+                    <small>Доступна редакция {{ versionLabel(material.latestVersion) }}</small>
                     <button v-if="updatable" type="button" class="small-btn" :disabled="!!readonlyReason"
                         :title="readonlyReason || 'Обновить версию материала в вопросе'"
-                        @click="emit('update', material)">Обновить до версии {{ material.latestVersion }}</button>
+                        @click="emit('update', material)">Обновить до версии {{ versionLabel(material.latestVersion) }}</button>
                 </template>
                 <button v-if="removable" type="button" class="small-btn small-btn--danger" :disabled="!!readonlyReason"
                     :title="readonlyReason || 'Удалить материал из вопроса'"
