@@ -52,6 +52,7 @@ export function createDemoApi(
     }
     return {
         ...store,
+        originalBlob: async ref => new Blob([await store.original(ref)]),
         session,
         async loginAgents() {
             return [];

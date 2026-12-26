@@ -267,7 +267,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.rag-section { border-top: 1px solid var(--line); padding-top: 8px; }
+.rag-section { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 8px; }
 .rag-section h3 { font-size: 1em; margin: 0; }
 .rag-field { display: grid; gap: 4px; align-content: start; min-width: 0; }
 .rag-field > label { font-weight: 600; }

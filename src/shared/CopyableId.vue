@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref } from 'vue';
 import { shortIdentifier } from './identity.ts';
 import Icon from './Icon.vue';
 
-const props = defineProps<{ value: string; label?: string; full?: boolean }>();
+const props = defineProps<{ value: string; label?: string; full?: boolean; compact?: boolean }>();
 const shown = computed(() => props.full ? props.value : shortIdentifier(props.value));
 const copied = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,12 +41,13 @@ onUnmounted(() => clearTimeout(timer));
 </script>
 
 <template>
-    <span class="identifier-wrap">
-        <code class="identifier">{{ shown }}</code>
-        <button type="button" class="copy-btn" :title="copied ? 'Скопировано' : 'Копировать ' + (label || 'идентификатор')"
+    <span class="identifier-wrap" :class="{ 'identifier-wrap--compact': compact }">
+        <button type="button" class="copy-btn" :class="{ 'copy-btn--compact': compact }"
+            :title="copied ? 'Скопировано' : 'Копировать ' + (label || 'идентификатор')"
             :aria-label="'Копировать ' + (label || 'идентификатор')" @click="copy">
-            <Icon :name="copied ? 'check' : 'copy'" :size="12" />
-            <span>{{ copied ? 'Скопировано' : 'Копировать' }}</span>
+            <Icon :name="copied ? 'check' : 'copy'" :size="compact ? 14 : 12" />
+            <span v-if="!compact">{{ copied ? 'Скопировано' : 'Копировать' }}</span>
         </button>
+        <code class="identifier" :class="{ 'identifier--compact': compact }" :title="props.value">{{ shown }}</code>
     </span>
 </template>

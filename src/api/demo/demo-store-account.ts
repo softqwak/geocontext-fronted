@@ -118,6 +118,7 @@ export function buildStats(period: StatsPeriodKind, timezone: string, now: () =>
             models: {
                 checkedAt: time,
                 status: 'ok',
+                mode: 'full',
                 embedding: {
                     role: 'embedding', model: 'bge-m3', ready: true, active: true, dimensions: 1024, source: 'bundled',
                 },
@@ -129,6 +130,7 @@ export function buildStats(period: StatsPeriodKind, timezone: string, now: () =>
                     model: keyStatus.configured ? keyStatus.model : 'demo-cloud-model',
                     external: true,
                     keyConfigured: keyStatus.configured,
+                    ready: null,
                 },
             },
             sections: {

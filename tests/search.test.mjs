@@ -4,7 +4,7 @@ import {
     commandResults, flattenResults, materialResults, pageResults, searchEverything, studyResults,
 } from '../src/app/search/search-model.ts';
 import {
-    activeSection, isNavActive, primaryNav, secondaryNav,
+    activeSection, desktopNav, isNavActive, primaryNav, secondaryNav, sectionTitle,
 } from '../src/app/shell/navigation.ts';
 
 const study = {
@@ -67,9 +67,16 @@ test('Search results stay unique and respect limits', () => {
 
 test('Phone-like navigation marks the active primary and secondary section', () => {
     assert.deepEqual(secondaryNav.map(item => item.path), ['/explorer', '/properties', '/diagnostics', '/settings']);
+    assert.deepEqual(desktopNav.map(item => item.path), ['/research', '/library']);
+    assert.equal(sectionTitle('/result/park/run-1'), 'Результат');
+    assert.equal(sectionTitle('/document/demo-material/2'), 'Документ');
+    assert.equal(sectionTitle('/research/park'), 'Исследования');
+    assert.equal(sectionTitle('/'), 'Главная');
     assert.equal(primaryNav[0].path, '/');
+    assert.equal(primaryNav[1].path, '/research');
     assert.equal(activeSection('/'), 'home');
-    assert.equal(activeSection('/research/park'), 'home');
+    assert.equal(activeSection('/research'), 'researches');
+    assert.equal(activeSection('/research/park'), 'researches');
     assert.equal(activeSection('/library'), 'library');
     assert.equal(activeSection('/material/m1/2'), 'library');
     assert.equal(activeSection('/account'), 'account');
@@ -77,6 +84,6 @@ test('Phone-like navigation marks the active primary and secondary section', () 
     assert.equal(activeSection('/properties?study=park'), '');
     assert.equal(activeSection('/properties'), 'properties');
     assert.equal(activeSection('/diagnostics'), 'diagnostics');
-    assert.equal(isNavActive(primaryNav[1], '/material/m1/2'), true);
-    assert.equal(isNavActive(primaryNav[2], '/account'), true);
+    assert.equal(isNavActive(primaryNav[2], '/material/m1/2'), true);
+    assert.equal(isNavActive(primaryNav[3], '/account'), true);
 });

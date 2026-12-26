@@ -5,7 +5,7 @@ import {
     answerStatusLabels, confidencePercent, runStateLabels, unfinishedRun,
 } from '../../api/research-model.ts';
 import { dateLabel } from '../../api/contract.ts';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{
@@ -39,6 +39,16 @@ function progressOf(run: ResearchRun) {
 }
 function reportToken(run: ResearchRun) {
     return run.id + ':' + run.version;
+}
+function previousRunToken(run: ResearchRun) {
+    const previousId = run.previousSuccessfulRunId || previousReport.value?.runId;
+    if (!previousId) return '';
+    const previous = props.history.find(item => item.id === previousId);
+    if (previous) return reportToken(previous);
+    if (previousReport.value && previousReport.value.runId === previousId) {
+        return previousReport.value.runId + (previousReport.value.run ? ':' + previousReport.value.run.version : '');
+    }
+    return previousId;
 }
 </script>
 
@@ -77,30 +87,33 @@ function reportToken(run: ResearchRun) {
         <div v-else-if="!history.length && !activeRun" class="runs-empty">
             <Icon name="history" :size="20" />
             <strong>Запусков ещё не было</strong>
-            <p>Запустите исследование из правого пульта во вкладке «Настройка».</p>
+            <p>Откройте вкладку «Запуск» и запустите исследование.</p>
         </div>
         <ol v-else class="runs-list">
             <li v-for="run in history" :key="run.id" class="run-card">
                 <header class="run-card__head">
                     <div class="run-number">№ {{ run.number }}</div>
                     <div class="run-main">
-                        <strong>{{ runStateLabels[run.state] }}</strong>
                         <small>{{ dateLabel(run.createdAt) }} ({{ run.createdAt }})</small>
                     </div>
                     <span class="run-version">Версия исследования {{ run.researchVersion }}</span>
                     <span class="status-pill" :class="run.state === 'failed' ? 'error' : run.state === 'succeeded' ? 'success' : 'draft'">
                         {{ runStateLabels[run.state] }}
                     </span>
+                    <button v-if="run.state === 'succeeded'" type="button" class="small-btn small-btn--primary"
+                        @click="emit('open-report', reportToken(run))">
+                        <Icon name="file-text" :size="13" />Результат
+                    </button>
                 </header>
                 <div class="run-card__meta">
                     <span>Исполнитель:</span>
-                    <AuthorChip :agent="run.executor" :signature="run.signature" compact />
+                    <AgentChip :agent="run.executor" :signature="run.signature" compact />
                     <span v-if="run.signature" class="run-signature">Подпись результата приложена</span>
                 </div>
 
                 <template v-if="run.state === 'succeeded'">
                     <div v-if="reportFor(run)" class="run-report-summary">
-                        <p>Результат запуска: отвечено {{ reportFor(run)!.summary.answeredCount }} из {{ reportFor(run)!.summary.questionCount }},
+                        <p>Отвечено {{ reportFor(run)!.summary.answeredCount }} из {{ reportFor(run)!.summary.questionCount }},
                             средняя уверенность {{ confidencePercent(reportFor(run)!.summary.averageConfidence) }}%,
                             материалов-доказательств {{ reportFor(run)!.summary.evidenceCount }}.</p>
                         <ul class="result-questions">
@@ -112,19 +125,16 @@ function reportToken(run: ResearchRun) {
                         </ul>
                     </div>
                     <p v-else class="pulse-empty">Результат формируется или недоступен в краткой сводке.</p>
-                    <button type="button" class="small-btn small-btn--primary" @click="emit('open-report', reportToken(run))">
-                        <Icon name="search" :size="13" />Проверить ответ
-                    </button>
                 </template>
                 <template v-else-if="run.state === 'failed'">
                     <div class="launch-error" role="alert">
                         <strong>Ошибка запуска</strong>
                         <span>{{ run.failure ?? 'Не удалось выполнить запуск.' }}</span>
                     </div>
-                    <p v-if="previousReport || run.previousSuccessfulRunId" class="run-previous-note">
-                        Предыдущее утверждение остаётся доступно.
-                        <button v-if="previousReport" type="button" class="small-btn"
-                            @click="emit('open-report', previousReport.runId + ':' + previousReport.version)">Открыть предыдущее утверждение</button>
+                    <p v-if="previousRunToken(run)" class="run-previous-note">
+                        Предыдущий результат остаётся доступен.
+                        <button v-if="previousRunToken(run)" type="button" class="small-btn"
+                            @click="emit('open-report', previousRunToken(run))">Открыть предыдущий результат</button>
                     </p>
                 </template>
                 <template v-else>

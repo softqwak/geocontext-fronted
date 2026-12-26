@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { NButton } from 'naive-ui';
 import type { GeoContextApi } from '../../api/api.ts';
+import Icon from '../../shared/Icon.vue';
 
 const props = defineProps<{ api: GeoContextApi; id: string }>();
 const busy = ref(false);
@@ -15,7 +15,7 @@ async function download(format: 'json' | 'geojson') {
         const type = format === 'json' ? 'application/json' : 'application/geo+json';
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type }));
-        link.download = 'report-' + id + '.' + format;
+        link.download = 'result-' + id + '.' + format;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch { error.value = true; }
@@ -25,8 +25,12 @@ async function download(format: 'json' | 'geojson') {
 
 <template>
     <div class="actions">
-        <n-button secondary :disabled="busy" @click="download('json')">Скачать JSON</n-button>
-        <n-button secondary :disabled="busy" @click="download('geojson')">Скачать GeoJSON</n-button>
+        <button type="button" class="small-btn" :disabled="busy" @click="download('json')">
+            <Icon name="download" :size="13" />Скачать JSON
+        </button>
+        <button type="button" class="small-btn" :disabled="busy" @click="download('geojson')">
+            <Icon name="download" :size="13" />Скачать GeoJSON
+        </button>
         <small v-if="error" role="alert">Выгрузка не удалась. Повторите попытку.</small>
     </div>
 </template>

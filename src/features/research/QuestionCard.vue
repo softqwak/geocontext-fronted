@@ -6,7 +6,7 @@ import {
     agentOf, canSupplement, editorOutsideAuthors, policyExplanation,
     questionEditable, questionHasSources, questionStatus, versionLabel,
 } from '../../api/research-model.ts';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialLine from './MaterialLine.vue';
 import CopyableId from '../../shared/CopyableId.vue';
@@ -51,6 +51,10 @@ const editorSig = computed(() => {
     if (!editor.value) return undefined;
     return [...props.question.signatures].reverse().find(signature => signature.signerDid === editor.value!.did);
 });
+function agentName(agent: { name?: string } | undefined) {
+    const name = agent?.name?.trim() ?? '';
+    return name && !/^did:/i.test(name) ? name : 'Агент';
+}
 const hasGeo = computed(() => props.question.materials.some(material => material.kind === 'geojson'));
 const hasSources = computed(() => questionHasSources(props.question));
 const statementContexts = computed(() => props.question.statements ?? []);
@@ -120,7 +124,7 @@ function policyOriginText() {
                 @click.stop
                 @dragstart.stop="emit('drag-start', $event)"
                 @keydown="onGripKeydown">
-                <Icon name="sliders-horizontal" :size="14" />
+                <Icon name="grip-vertical" :size="14" />
             </span>
             <strong class="question-number">Вопрос {{ number }}</strong>
             <span class="question-version">v{{ versionLabel(question.version) }}</span>
@@ -154,7 +158,7 @@ function policyOriginText() {
         <div v-if="!collapsed" class="question-card__body">
             <textarea v-if="editable" class="question-textarea" :value="question.text"
                 placeholder="Какой вопрос нужно исследовать?" aria-label="Текст вопроса"
-                rows="2" @click.stop @focus="emit('select')" @input="updateText"></textarea>
+                rows="3" @click.stop @focus="emit('select')" @input="updateText"></textarea>
             <div v-else class="question-readonly-text" tabindex="0" role="textbox" aria-readonly="true"
                 aria-label="Текст вопроса только для чтения"
                 @click.stop="emit('blocked', readOnlyReason)"
@@ -169,27 +173,33 @@ function policyOriginText() {
                     <span class="draft-signature">Черновик, подпись появится после сохранения</span>
                 </template>
                 <template v-else>
-                    <AuthorChip v-for="item in question.authors" :key="item.did" :agent="agentOf(item)"
+                    <AgentChip v-for="item in question.authors" :key="item.did" :agent="agentOf(item)"
                         :role="item.role" :signature="signatureFor(item.did)" compact />
                 </template>
-                <AuthorChip v-if="editor" :agent="editor" role="editor" :signature="editorSig"
+                <AgentChip v-if="editor" :agent="editor" role="editor" :signature="editorSig"
                     prefix="Редактор версии" compact />
                 <PolicyBadge :policy="question.policy" :rights="question.rights" :status="question.status"
                     :editable="question.status === 'draft'"
                     @update:policy="emit('update:policy', $event)" />
                 <small v-if="question.policy.origin.from" class="question-origin">
-                    {{ policyOriginText() }}{{ question.policy.origin.from.id }}:{{ versionLabel(question.policy.origin.from.version) }}
+                    {{ policyOriginText() }}
+                    <router-link class="link-underline"
+                        :to="{ name: 'properties', query: { object: question.policy.origin.from.id, version: String(question.policy.origin.from.version) } }">
+                        редакции {{ versionLabel(question.policy.origin.from.version) }}
+                    </router-link>
+                    <CopyableId :value="question.policy.origin.from.id + ':' + question.policy.origin.from.version"
+                        label="Исходная версия политики" compact />
                 </small>
             </div>
             <small v-if="question.derivedFrom" class="question-origin">
-                Производный от вопроса {{ question.derivedFrom.id }}, редакция {{ versionLabel(question.derivedFrom.version) }}
+                Производный от вопроса, редакция {{ versionLabel(question.derivedFrom.version) }}
+                <CopyableId :value="question.derivedFrom.id + ':' + question.derivedFrom.version"
+                    label="Исходный вопрос" compact />
             </small>
             <small v-if="question.origin" class="question-environment">
-                Из окружения: {{ agentOf(question.origin.agent).name }},
-                вопрос {{ question.origin.sourceQuestionId }}, версия {{ question.origin.sourceVersion }}
-            </small>
-            <small v-if="question.editorDid && question.editorDid !== currentAgent.did" class="question-origin">
-                Редактор версии: <CopyableId :value="question.editorDid" label="DID редактора" />
+                Из окружения: {{ agentName(question.origin.agent) }},
+                <CopyableId :value="question.origin.sourceQuestionId + ':' + question.origin.sourceVersion"
+                    label="Исходный вопрос" compact />
             </small>
 
             <div class="question-materials">
@@ -202,7 +212,7 @@ function policyOriginText() {
                     @preview="emit('preview-material', $event)" @show-map="emit('show-map-material', $event)"
                     @update="emit('update-material', $event)" @remove="emit('remove-material', $event)" />
                 <div v-if="statementContexts.length" class="question-statements">
-                    <strong>Утверждения-контекст: {{ statementContexts.length }}</strong>
+                    <strong>Утверждения: {{ statementContexts.length }}</strong>
                     <div v-for="context in statementContexts" :key="context.id + ':' + context.version" class="statement-context-line">
                         <div class="statement-context-line__head">
                             <Icon name="circle-check" :size="14" />
@@ -220,7 +230,7 @@ function policyOriginText() {
                         <div v-if="context.researchLinks.length" class="statement-context-links">
                             <span v-for="link in context.researchLinks" :key="link.research.id + ':' + link.research.version">
                                 <router-link :to="'/research/' + link.research.id">
-                                    {{ link.title || link.research.id }}
+                                    {{ link.title || 'Исследование без названия' }}
                                 </router-link>, версия {{ versionLabel(link.research.version) }}
                             </span>
                         </div>

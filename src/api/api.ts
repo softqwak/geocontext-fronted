@@ -27,6 +27,7 @@ export interface GeoContextApi {
     search(query: string, mode: Mode): Promise<Hit[]>;
     upload(file: File, key: string, previous?: VersionRef): Promise<Material>;
     material(ref: VersionRef): Promise<Material>;
+    originalBlob(ref: VersionRef): Promise<Blob>;
     original(ref: VersionRef): Promise<string>;
     start(ref: VersionRef, key: string, simulateFailure?: boolean): Promise<Run>;
     status(id: string): Promise<Run>;
@@ -145,6 +146,11 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
     const research = (id: string) => '/researches/' + encodeURIComponent(id);
     const run = (id: string) => '/runs/' + encodeURIComponent(id);
     const material = ({ id, version }: VersionRef) => '/materials/' + encodeURIComponent(id) + '/' + version;
+    async function originalResponse(ref: VersionRef) {
+        const response = await send(material(ref) + '/content', 'GET', undefined, {}, 'application/octet-stream');
+        if (!response.ok) await readJson(response, (_): _ is never => false);
+        return response;
+    }
     const keyed = (key: string) => ({ 'Idempotency-Key': key });
 
     return {
@@ -159,11 +165,8 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
             if (response.status !== 204) await readJson(response, (_): _ is never => false);
         },
         material: async ref => readJson(await send(material(ref)), isMaterial),
-        async original(ref) {
-            const response = await send(material(ref) + '/content', 'GET', undefined, {}, 'application/octet-stream');
-            if (!response.ok) await readJson(response, (_): _ is never => false);
-            return response.text();
-        },
+        originalBlob: async ref => (await originalResponse(ref)).blob(),
+        original: async ref => (await originalResponse(ref)).text(),
         start: async ({ id, version }, key) =>
             readJson(await send(research(id) + '/runs', 'POST', { version }, keyed(key)), isStatus),
         status: async id => readJson(await send(run(id)), isStatus),

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, ref, watch, type Component } from 'vue';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
 import type { AgentRequest, Capabilities, VersionRef } from '../../api/contract.ts';
 import type { IconName } from '../../shared/icons.ts';
 import Icon from '../../shared/Icon.vue';
+import PageHeader from '../../shared/PageHeader.vue';
+import { useRememberedRef, useRememberedScroll } from '../../shared/page-state.ts';
 
 const props = withDefaults(defineProps<{
     api: GeoContextApi;
@@ -28,14 +30,35 @@ type Section = {
     component: ReturnType<typeof defineAsyncComponent>;
 };
 
-const Overview = defineAsyncComponent(() => import('./Overview.vue'));
-const NodeSection = defineAsyncComponent(() => import('./sections/NodeSection.vue'));
-const AgentsSection = defineAsyncComponent(() => import('./sections/AgentsSection.vue'));
-const RagSection = defineAsyncComponent(() => import('./sections/RagSection.vue'));
-const LinksSection = defineAsyncComponent(() => import('./sections/LinksSection.vue'));
-const CopiesSection = defineAsyncComponent(() => import('./sections/CopiesSection.vue'));
+const SectionLoading = defineComponent({
+    name: 'AccountSectionLoading',
+    setup: () => () => h('div', { class: 'account-state', role: 'status' }, 'Загрузка раздела...'),
+});
+const SectionStub = defineComponent({
+    name: 'AccountSectionStub',
+    setup: () => () => h('div', { class: 'account-empty', role: 'alert' }, [
+        h('h3', 'Раздел недоступен'),
+        h('p', 'Не удалось загрузить раздел. Если локальная версия запущена без API, используйте учебный режим или подключите сервер.'),
+    ]),
+});
+function asyncSection(loader: () => Promise<unknown>) {
+    return defineAsyncComponent({
+        loader: loader as () => Promise<Component>,
+        loadingComponent: SectionLoading,
+        errorComponent: SectionStub,
+        delay: 0,
+    });
+}
+const Overview = asyncSection(() => import('./Overview.vue'));
+const NodeSection = asyncSection(() => import('./sections/NodeSection.vue'));
+const AgentsSection = asyncSection(() => import('./sections/AgentsSection.vue'));
+const RagSection = asyncSection(() => import('./sections/RagSection.vue'));
+const LinksSection = asyncSection(() => import('./sections/LinksSection.vue'));
+const CopiesSection = asyncSection(() => import('./sections/CopiesSection.vue'));
 
-const section = ref<SectionId>('overview');
+const section = useRememberedRef<SectionId>('account.section', 'overview');
+const accountEl = ref<HTMLElement>();
+useRememberedScroll('account', accountEl);
 const tabs = ref<HTMLElement>();
 const activeInstance = ref<{ canLeave?: () => boolean } | null>(null);
 
@@ -130,43 +153,44 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-    <div class="account">
-        <header class="account-header">
-            <div>
-                <h1>Личный кабинет{{ agent ? ': ' + agent : '' }}</h1>
-                <p class="meta">Личная статистика {{ agent ? 'агента «' + agent + '»' : 'текущего агента' }} и разделы состояния узла.</p>
+    <div ref="accountEl" class="account">
+        <div class="account__inner">
+            <PageHeader class="account-header" :title="'Личный кабинет' + (agent ? ': ' + agent : '')"
+                :description="'Личная статистика ' + (agent ? 'агента «' + agent + '»' : 'текущего агента') + ' и разделы состояния узла.'" />
+
+            <div v-if="pending.length" class="account-agent-notice" role="status">
+                <div>
+                    <strong>Новый агент запрашивает подключение</strong>
+                    <span class="account-agent-url">{{ pending[0].url }}</span>
+                </div>
+                <button type="button" class="tool-btn" @click="openAgents">Открыть «Агенты»</button>
             </div>
-            <span v-if="demo" class="demo">Демо</span>
-        </header>
 
-        <div v-if="pending.length" class="account-agent-notice" role="status">
-            <div>
-                <strong>Новый агент запрашивает подключение</strong>
-                <span class="account-agent-url">{{ pending[0].url }}</span>
+            <div class="account-layout">
+                <nav ref="tabs" class="account-tabs" role="tablist" aria-label="Разделы личного кабинета">
+                    <button v-for="(item, index) in sections" :id="'account-tab-' + item.id" :key="item.id"
+                        type="button" role="tab" :aria-selected="activeSection.id === item.id"
+                        :aria-controls="'account-panel-' + item.id" :tabindex="activeSection.id === item.id ? 0 : -1"
+                        @click="chooseSection(item.id)" @keydown="onTabKeydown($event, index)">
+                        <Icon :name="item.icon" :size="15" />
+                        <span>{{ item.label }}</span>
+                    </button>
+                </nav>
+
+                <div class="account-content">
+                    <div :id="'account-panel-' + activeSection.id" class="account-panel" role="tabpanel"
+                        :aria-labelledby="'account-tab-' + activeSection.id" tabindex="0">
+                        <component :is="activeSection.component" :ref="setActiveInstance" v-bind="sectionProps"
+                            @expired="emit('expired')" @material="emit('material', $event)" @changed="onAgentsChanged"
+                            @research="(id: string, runId: string | null) => emit('research', id, runId)" />
+                    </div>
+
+                    <p v-if="!capabilities.viewNode" class="meta account-rights-note">
+                        В этом сеансе показана только личная статистика. Разделы узла, RAG, связей и копий появятся после обновления сеанса с правом просмотра узла.
+                    </p>
+                </div>
             </div>
-            <button type="button" class="tool-btn" @click="openAgents">Открыть «Агенты»</button>
         </div>
-
-        <nav ref="tabs" class="account-tabs" role="tablist" aria-label="Разделы личного кабинета">
-            <button v-for="(item, index) in sections" :id="'account-tab-' + item.id" :key="item.id"
-                type="button" role="tab" :aria-selected="activeSection.id === item.id"
-                :aria-controls="'account-panel-' + item.id" :tabindex="activeSection.id === item.id ? 0 : -1"
-                @click="chooseSection(item.id)" @keydown="onTabKeydown($event, index)">
-                <Icon :name="item.icon" :size="15" />
-                <span>{{ item.label }}</span>
-            </button>
-        </nav>
-
-        <div :id="'account-panel-' + activeSection.id" class="account-panel" role="tabpanel"
-            :aria-labelledby="'account-tab-' + activeSection.id" tabindex="0">
-            <component :is="activeSection.component" :ref="setActiveInstance" v-bind="sectionProps"
-                @expired="emit('expired')" @material="emit('material', $event)" @changed="onAgentsChanged"
-                @research="(id: string, runId: string | null) => emit('research', id, runId)" />
-        </div>
-
-        <p v-if="!capabilities.viewNode" class="meta account-rights-note">
-            В этом сеансе показана только личная статистика. Разделы узла, RAG, связей и копий появятся после обновления сеанса с правом просмотра узла.
-        </p>
     </div>
 </template>
 
@@ -177,8 +201,8 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 9px 11px;
-    border: 1px solid color-mix(in srgb, var(--warning-text) 35%, var(--line));
+    padding: 10px 12px;
+    border: 1px solid rgb(212 167 44 / 40%);
     border-radius: var(--radius);
     background: var(--warning-bg);
     color: var(--warning-text);

@@ -120,6 +120,23 @@ test('HTTP pagination, opaque ETag and multipart version', async () => {
     assert.equal(calls[4].body.get('previousVersion'), '1');
 });
 
+test('HTTP v1 originalBlob preserves PDF bytes and content type', async () => {
+    const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    const calls = [];
+    const http = createHttpApi(async (url, init) => {
+        calls.push({ url, ...init });
+        if (url === '/api/v1/materials/11111111-1111-4111-8111-111111111111/2/content') {
+            return new Response(bytes, { headers: { 'Content-Type': 'application/pdf' } });
+        }
+        return Promise.reject(new Error('Unexpected request ' + url));
+    });
+    const blob = await http.originalBlob({ id: '11111111-1111-4111-8111-111111111111', version: 2 });
+    assert.equal(blob.type, 'application/pdf');
+    assert.equal(blob.size, bytes.length);
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+    assert.equal(calls[0].headers.Accept, 'application/octet-stream, application/problem+json');
+});
+
 test('Pinned recommendations survive new editions and a failed rerun', async () => {
     const { api, open, body } = await fixture();
     const study = (await api.create({ ...body, materials: [] }, 'new')).data.key;

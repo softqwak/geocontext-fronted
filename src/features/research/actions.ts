@@ -19,7 +19,7 @@ export const researchActions: ResearchAction[] = [
     { id: 'properties', label: 'Свойства', group: 'Открыть', icon: 'info' },
     { id: 'map', label: 'Карта', group: 'Открыть', icon: 'map' },
     { id: 'runs', label: 'История запусков', group: 'Открыть', icon: 'history' },
-    { id: 'report', label: 'Утверждение', group: 'Открыть', icon: 'circle-check' },
+    { id: 'report', label: 'Результат', group: 'Открыть', icon: 'file-text' },
     { id: 'rename', label: 'Переименовать', group: 'Изменить', icon: 'edit' },
     { id: 'duplicate', label: 'Дублировать', group: 'Изменить', icon: 'copy' },
     { id: 'favorite', label: 'В избранное', group: 'Изменить', icon: 'star' },

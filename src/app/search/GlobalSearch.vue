@@ -20,10 +20,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ expired: [] }>();
 const router = useRouter();
-const root = ref<HTMLElement>();
-const input = ref<HTMLInputElement>();
 const overlayInput = ref<HTMLInputElement>();
-const open = ref(false);
 const overlay = ref(false);
 
 const {
@@ -36,29 +33,22 @@ const {
     onExpired: () => emit('expired'),
 });
 
-function close() {
-    open.value = false;
-}
-function setActive(key: string) {
-    activeKey.value = key;
-}
 function openOverlay() {
     overlay.value = true;
     clearQuery();
     focusFirst();
     void nextTick(() => overlayInput.value?.focus());
 }
-async function closeOverlay() {
+function closeOverlay() {
+    if (!overlay.value) return;
     overlay.value = false;
     clearQuery();
-    open.value = false;
+}
+function setActive(key: string) {
+    activeKey.value = key;
 }
 function openSearch() {
-    if (props.compact) openOverlay();
-    else {
-        open.value = true;
-        void nextTick(() => input.value?.focus());
-    }
+    openOverlay();
 }
 function pick(item?: SearchResultItem) {
     const target = activate(item);
@@ -70,7 +60,7 @@ function pick(item?: SearchResultItem) {
         command.execute?.();
         return;
     }
-    void closeOverlay();
+    closeOverlay();
     void router.push(target.path);
 }
 function keys(event: KeyboardEvent) {
@@ -85,13 +75,8 @@ function keys(event: KeyboardEvent) {
         pick();
     } else if (event.key === 'Escape') {
         event.preventDefault();
-        if (props.compact) void closeOverlay();
-        else { close(); input.value?.blur(); }
+        closeOverlay();
     }
-}
-function outside(event: PointerEvent) {
-    if (!open.value || !root.value) return;
-    if (!root.value.contains(event.target as Node)) close();
 }
 function globalSearchShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -99,75 +84,65 @@ function globalSearchShortcut(event: KeyboardEvent) {
     const target = event.target as HTMLElement | null;
     if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
     event.preventDefault();
-    openSearch();
+    openOverlay();
 }
 onMounted(() => {
-    document.addEventListener('pointerdown', outside);
     window.addEventListener('keydown', globalSearchShortcut);
 });
 onUnmounted(() => {
-    document.removeEventListener('pointerdown', outside);
     window.removeEventListener('keydown', globalSearchShortcut);
 });
 defineExpose({ openSearch });
 </script>
 
 <template>
-    <div v-if="!compact" ref="root" class="global-search">
-        <div class="global-search__box" :class="{ 'global-search__box--open': open }">
-            <Icon name="search" :size="16" />
-            <input ref="input" v-model="query" type="search" role="combobox" aria-label="Поиск по всему сайту"
-                aria-autocomplete="list" :aria-expanded="open" placeholder="Поиск по всему"
-                @focus="open = true" @input="focusFirst()" @keydown="keys" />
-            <button v-if="query" type="button" class="icon-btn global-search__clear" aria-label="Очистить поиск"
-                title="Очистить" @click="clearQuery(); focusFirst(); input?.focus()">
-                <Icon name="x" :size="14" />
-            </button>
-            <kbd v-else class="global-search__kbd">/</kbd>
-        </div>
-        <div v-if="open" class="global-search__panel">
-            <GlobalSearchResults :groups="results" :active-key="activeKey" :searching="searching" :query="query"
-                @pick="pick" @hover="setActive" />
-            <footer class="global-search__hint">
-                <span>Стрелки: выбор</span>
-                <span>Enter: открыть</span>
-                <span>Esc: закрыть</span>
-            </footer>
-        </div>
-    </div>
+    <button v-if="compact" type="button" class="header-tool header-tool--icon" aria-label="Поиск по всему сайту"
+        title="Поиск по всему сайту (/)" @click="openOverlay">
+        <Icon name="search" :size="17" />
+    </button>
+    <button v-else type="button" class="global-search__trigger" aria-label="Поиск по всему сайту"
+        aria-haspopup="dialog" title="Поиск по всему сайту (/)" @click="openOverlay">
+        <Icon name="search" :size="16" />
+        <span class="global-search__placeholder">Поиск по всему</span>
+        <kbd>/</kbd>
+    </button>
 
-    <template v-else>
-        <button type="button" class="icon-btn header-action" aria-label="Поиск по всему сайту"
-            title="Поиск по всему сайту (/)" @click="openOverlay">
-            <Icon name="search" :size="19" />
-        </button>
-        <Teleport to="body">
-            <div v-if="overlay" class="search-overlay" role="dialog" aria-modal="true" aria-label="Поиск по всему сайту"
-                @pointerdown.self="closeOverlay">
-                <div class="search-overlay__panel">
-                    <header class="search-overlay__head">
-                        <button type="button" class="icon-btn" aria-label="Назад" title="Закрыть поиск"
-                            @click="closeOverlay">
-                            <Icon name="arrow-left" :size="19" />
+    <Teleport to="body">
+        <div v-if="overlay" class="search-overlay" :class="{ 'search-overlay--compact': compact }" role="dialog"
+            aria-modal="true" aria-label="Поиск по всему сайту" @pointerdown.self="closeOverlay">
+            <div class="search-overlay__panel">
+                <header class="search-overlay__head">
+                    <button v-if="compact" type="button" class="icon-btn search-overlay__back" aria-label="Назад"
+                        title="Закрыть поиск" @click="closeOverlay">
+                        <Icon name="arrow-left" :size="19" />
+                    </button>
+                    <div class="global-search__box global-search__box--open">
+                        <Icon name="search" :size="17" />
+                        <input ref="overlayInput" v-model="query" type="search" role="combobox"
+                            aria-label="Поиск по всему сайту" aria-autocomplete="list" aria-expanded="true"
+                            placeholder="Поиск по исследованиям, материалам и разделам" @input="focusFirst()"
+                            @keydown="keys" />
+                        <button v-if="query" type="button" class="icon-btn global-search__clear"
+                            aria-label="Очистить поиск" title="Очистить"
+                            @click="clearQuery(); focusFirst(); overlayInput?.focus()">
+                            <Icon name="x" :size="14" />
                         </button>
-                        <div class="global-search__box global-search__box--open">
-                            <Icon name="search" :size="16" />
-                            <input ref="overlayInput" v-model="query" type="search" role="combobox"
-                                aria-label="Поиск по всему сайту" aria-autocomplete="list" aria-expanded="true"
-                                placeholder="Исследования, материалы, разделы" @input="focusFirst()" @keydown="keys" />
-                            <button v-if="query" type="button" class="icon-btn global-search__clear"
-                                aria-label="Очистить поиск" title="Очистить"
-                                @click="clearQuery(); focusFirst(); overlayInput?.focus()">
-                                <Icon name="x" :size="14" />
-                            </button>
-                        </div>
-                    </header>
-                    <div class="search-overlay__body">
-                        <GlobalSearchResults :groups="results" :active-key="activeKey" :searching="searching"
-                            :query="query" @pick="pick" @hover="setActive" />
                     </div>
+                    <button v-if="!compact" type="button" class="icon-btn search-overlay__close"
+                        aria-label="Закрыть поиск" title="Закрыть поиск (Esc)" @click="closeOverlay">
+                        <Icon name="x" :size="17" />
+                    </button>
+                </header>
+                <div class="search-overlay__body">
+                    <GlobalSearchResults :groups="results" :active-key="activeKey" :searching="searching"
+                        :query="query" @pick="pick" @hover="setActive" />
                 </div>
+                <footer class="global-search__hint">
+                    <span>Стрелки: выбор</span>
+                    <span>Enter: открыть</span>
+                    <span>Esc: закрыть</span>
+                </footer>
             </div>
-        </Teleport>
-    </template>
+        </div>
+    </Teleport>
 </template>

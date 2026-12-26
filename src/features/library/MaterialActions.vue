@@ -23,9 +23,9 @@ async function choose(cmd: string) {
                 return;
             case 'Скачать оригинал': {
                 const material = await props.api.material(key);
-                const content = await props.api.original(key);
+                const content = await props.api.originalBlob(key);
                 const link = document.createElement('a');
-                link.href = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+                link.href = URL.createObjectURL(content);
                 link.download = material.name;
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 1000);

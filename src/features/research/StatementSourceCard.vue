@@ -5,9 +5,10 @@ import {
     type StatementMaterialRef, type StatementResultSource,
 } from '../../api/research-model.ts';
 import { dateLabel } from '../../api/contract.ts';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import GeoMapView from '../map/GeoMapView.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 import Icon from '../../shared/Icon.vue';
 import {
     evidenceGeoKey, evidenceMapLayers, modelLatency, modelTotalTokens, messageRoleLabel, sourceAgent,
@@ -35,7 +36,7 @@ function openEvidence(item: StatementMaterialRef) {
                 <div class="statement-source-card__research">
                     <span class="meta-label">Исследование</span>
                     <router-link :to="'/research/' + source.research.id">
-                        <strong>{{ source.research.title || source.research.id }}</strong>
+                        <strong>{{ source.research.title || 'Исследование без названия' }}</strong>
                     </router-link>
                     <small>
                         версия {{ source.research.version }}, запуск № {{ source.run.number || 'по снимку' }},
@@ -59,9 +60,12 @@ function openEvidence(item: StatementMaterialRef) {
             <section class="result-question-block" aria-label="Проверяемый вопрос">
                 <span class="meta-label">Вопрос</span>
                 <p class="statement-source-question">{{ source.question.text || 'Вопрос без текста' }}</p>
-                <small>Вопрос {{ source.question.id }}, редакция {{ source.question.version }}</small>
+                <small>
+                    Вопрос, редакция {{ source.question.version }}
+                    <CopyableId :value="source.question.id + ':' + source.question.version" label="Ссылка на вопрос" compact />
+                </small>
                 <div class="answer-authors">
-                    <AuthorChip v-for="item in source.question.authors" :key="item.did"
+                    <AgentChip v-for="item in source.question.authors" :key="item.did"
                         :agent="agentOf(item)" :role="item.role" compact />
                     <small v-if="!source.question.authors.length">Авторы вопроса не указаны</small>
                 </div>
@@ -70,7 +74,12 @@ function openEvidence(item: StatementMaterialRef) {
             <section class="result-answer-block" aria-label="Ответ и проверка вывода">
                 <div class="result-answer-block__head">
                     <span class="meta-label">Ответ результата запуска</span>
-                    <small>Запуск {{ source.run.id }}:{{ source.run.version }}, результат {{ source.result.id }}:{{ source.result.version }}</small>
+                    <small>
+                        Запуск № {{ source.run.number || 'по снимку' }}
+                        <CopyableId :value="source.run.id + ':' + source.run.version" label="Ссылка на запуск" compact />,
+                        результат
+                        <CopyableId :value="source.result.id + ':' + source.result.version" label="Ссылка на результат" compact />
+                    </small>
                 </div>
                 <div class="answer-text" :class="{ 'answer-text--empty': !source.answer.trim() }">
                     <p>{{ source.answer || 'Содержательный ответ не получен.' }}</p>
@@ -94,7 +103,7 @@ function openEvidence(item: StatementMaterialRef) {
                 </div>
                 <div class="answer-authors result-executor">
                     <span class="meta-label">Исполнитель запуска</span>
-                    <AuthorChip :agent="sourceAgent(source)" :signature="source.result.signature" compact />
+                    <AgentChip :agent="sourceAgent(source)" :signature="source.result.signature" compact />
                 </div>
             </section>
         </div>
@@ -122,8 +131,8 @@ function openEvidence(item: StatementMaterialRef) {
                 </div>
                 <blockquote>{{ item.fragment }}</blockquote>
                 <div class="evidence-meta">
-                    <span class="evidence-edition-id">{{ item.material.id }}:{{ item.material.version }}</span>
-                    <AuthorChip :agent="agentFromDid(item.authorDid, item.authors[0]?.name)"
+                    <CopyableId :value="item.material.id + ':' + item.material.version" label="Ссылка на редакцию материала" compact />
+                    <AgentChip :agent="agentFromDid(item.authorDid, item.authors[0]?.name)"
                         :signature="item.signature" compact />
                     <PolicyBadge :policy="item.policy" status="signed"
                         :label="'Политика материала: ' + policyLabel(item.policy, 'signed')" compact />

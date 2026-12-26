@@ -33,7 +33,8 @@ export type SearchGroup = {
 };
 
 export const searchPages: SearchPageEntry[] = [
-    { id: 'home', title: 'Исследования', description: 'Каталог исследований', path: '/', keywords: 'главная обзор', icon: 'list' },
+    { id: 'home', title: 'Главная', description: 'Рабочее пространство и сводка', path: '/', keywords: 'рабочий стол обзор', icon: 'house' },
+    { id: 'researches', title: 'Исследования', description: 'Каталог исследований', path: '/research', keywords: 'список работы', icon: 'list' },
     { id: 'library', title: 'Библиотека', description: 'Документы и GeoJSON', path: '/library', keywords: 'материалы файлы источники', icon: 'library' },
     { id: 'explorer', title: 'Проводник', description: 'Дерево исследований и материалов', path: '/explorer', keywords: 'дерево навигация', icon: 'folder-tree' },
     { id: 'properties', title: 'Свойства', description: 'Сведения об объекте', path: '/properties', keywords: 'информация материал исследование', icon: 'info' },

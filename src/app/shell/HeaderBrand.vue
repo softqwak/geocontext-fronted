@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import Icon from '../../shared/Icon.vue';
 
-defineProps<{ demo: boolean }>();
+withDefaults(defineProps<{ title?: string }>(), { title: 'Геоконтекст' });
 </script>
 
 <template>
-    <router-link class="header-brand" to="/" aria-label="Геоконтекст">
-        <Icon name="layers" :size="19" />
-        <span class="header-brand__name">Геоконтекст</span>
-        <small v-if="demo" class="demo">Демо</small>
+    <router-link class="header-brand" to="/" aria-label="Геоконтекст, на главную" title="На главную">
+        <span class="header-brand__logo"><Icon name="layers" :size="18" /></span>
+        <span class="header-brand__title">{{ title }}</span>
     </router-link>
 </template>

@@ -12,8 +12,10 @@ import {
     type StatementResultCandidate, type StatementResultKey, type StatementResultSource,
     type StatementSnapshot,
 } from '../../api/research-model.ts';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
+import ConfirmDialog from '../../shared/ConfirmDialog.vue';
 import PolicyBadge from './PolicyBadge.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import Icon from '../../shared/Icon.vue';
@@ -43,6 +45,7 @@ const selectedKeys = ref<Record<string, StatementResultKey>>({});
 const composeBusy = ref(false);
 const composeError = ref('');
 const accepting = ref(false);
+const confirmAcceptOpen = ref(false);
 const acceptError = ref('');
 const exportBusy = ref(false);
 const exportError = ref('');
@@ -69,10 +72,23 @@ const distinctEditionCount = computed(() => {
     return keys.size;
 });
 const signedStatement = computed(() => !!snapshot.value);
+const primaryStudyId = computed(() => {
+    const sources = statement.value?.results ?? proposal.value?.results ?? [];
+    return sources[0]?.research.id ?? (props.runId ? props.researchId : '');
+});
+const researchLink = computed(() => primaryStudyId.value
+    ? { name: 'editor', params: { id: primaryStudyId.value }, query: { tab: 'questions' } }
+    : undefined);
+const resultLink = computed(() => props.runId && props.researchId
+    ? { name: 'result', params: { id: props.researchId, run: props.runId } }
+    : undefined);
+const pageSubtitle = computed(() => signedStatement.value
+    ? 'Подписанный документ с основанием из результатов запусков.'
+    : 'Проверьте содержание и основание, затем примите решение о подписании.');
 const decisionTitle = computed(() => {
     if (snapshot.value) return 'Подписанное утверждение';
-    if (proposal.value?.basedOn) return 'Предложение обновления утверждения';
-    return 'Предложение утверждения';
+    if (proposal.value?.basedOn) return 'Предложение обновления';
+    return 'Предложение';
 });
 const decisionNote = computed(() => {
     if (snapshot.value) {
@@ -326,6 +342,16 @@ function togglePolicyRight(key: string, value: boolean) {
     policyPermissions.value = { ...policyPermissions.value, [key]: value };
 }
 
+function askAccept() {
+    if (!proposal.value || accepting.value) return;
+    confirmAcceptOpen.value = true;
+}
+
+async function confirmAccept() {
+    confirmAcceptOpen.value = false;
+    await accept();
+}
+
 async function accept() {
     if (!proposal.value || accepting.value) return;
     accepting.value = true;
@@ -407,6 +433,24 @@ onMounted(load);
                 <button type="button" class="small-btn" @click="load">Повторить</button>
             </div>
             <template v-else-if="statement || proposal">
+                <header class="statement-page__head">
+                    <div class="statement-page__nav">
+                        <router-link v-if="researchLink" :to="researchLink" class="back-link">
+                            <Icon name="chevron-left" :size="14" />К исследованию
+                        </router-link>
+                        <router-link v-if="resultLink" :to="resultLink" class="back-link">
+                            <Icon name="chevron-left" :size="14" />К результату запуска
+                        </router-link>
+                    </div>
+                    <div class="statement-page__title">
+                        <span class="statement-page__icon"><Icon name="statement" :size="22" /></span>
+                        <div>
+                            <h1>Утверждение</h1>
+                            <p class="statement-page__subtitle">{{ pageSubtitle }}</p>
+                        </div>
+                    </div>
+                </header>
+
                 <header class="statement-header">
                     <div class="statement-header__top">
                         <div class="statement-header__meta">
@@ -430,7 +474,7 @@ onMounted(load);
                     </div>
 
                     <div class="statement-title-block">
-                        <h1>{{ statement?.title || proposal?.title }}</h1>
+                        <h2 class="statement-object-title">{{ statement?.title || proposal?.title }}</h2>
                         <span class="decision-kind" :class="signedStatement ? 'decision-kind--signed' : 'decision-kind--proposal'">
                             <Icon :name="signedStatement ? 'circle-check' : 'info'" :size="15" />
                             <span>{{ decisionNote }}</span>
@@ -448,14 +492,14 @@ onMounted(load);
                         <div class="report-header__attribution">
                             <div>
                                 <span class="meta-label">Авторы утверждения</span>
-                                <AuthorChip v-for="item in statement.authors" :key="item.did" :agent="agentOf(item)"
+                                <AgentChip v-for="item in statement.authors" :key="item.did" :agent="agentOf(item)"
                                     :role="item.role"
                                     :signature="[...statement.signatures].reverse().find(s => s.signerDid === item.did)"
                                     compact />
                             </div>
                             <div v-if="statement.editorDid && !statement.authors.some(a => a.did === statement!.editorDid)">
                                 <span class="meta-label">Редактор версии</span>
-                                <AuthorChip :agent="agentFromDid(statement.editorDid)" role="editor" compact
+                                <AgentChip :agent="agentFromDid(statement.editorDid)" role="editor" compact
                                     :signature="[...statement.signatures].reverse().find(s => s.signerDid === statement!.editorDid)" />
                             </div>
                             <div>
@@ -470,10 +514,10 @@ onMounted(load);
                         <details class="statement-technical">
                             <summary>Идентификаторы и версии</summary>
                             <div class="statement-header__details">
-                                <span>ID: <code class="identifier">{{ statement.id }}</code></span>
-                                <span v-if="statement.etag">ETag: <code class="identifier">{{ statement.etag }}</code></span>
-                                <span v-if="statement.previous">Предыдущая версия: {{ statement.previous.id }}:{{ statement.previous.version }}</span>
-                                <span v-if="statement.derivedFrom">Производное от: {{ statement.derivedFrom.id }}:{{ statement.derivedFrom.version }}</span>
+                                <span>ID утверждения <CopyableId :value="statement.id" label="ID утверждения" compact /></span>
+                                <span v-if="statement.etag">ETag <CopyableId :value="statement.etag" label="ETag утверждения" compact /></span>
+                                <span v-if="statement.previous">Предыдущая версия <CopyableId :value="statement.previous.id + ':' + statement.previous.version" label="Предыдущая версия утверждения" compact /></span>
+                                <span v-if="statement.derivedFrom">Производное от <CopyableId :value="statement.derivedFrom.id + ':' + statement.derivedFrom.version" label="Исходное утверждение" compact /></span>
                             </div>
                         </details>
                         <small v-if="exportError" class="report-export-error" role="alert">{{ exportError }}</small>
@@ -507,7 +551,7 @@ onMounted(load);
                                         :aria-label="right.label"
                                         @change="togglePolicyRight(right.key, ($event.target as HTMLInputElement).checked)" />
                                     <span class="policy-choice__body">
-                                        <strong>{{ right.label }}</strong>
+                                        <strong><Icon :name="right.icon" :size="14" />{{ right.label }}</strong>
                                         <small>{{ right.hint }}</small>
                                     </span>
                                 </label>
@@ -528,7 +572,7 @@ onMounted(load);
                         <p v-if="acceptError" class="palette-error" role="alert">{{ acceptError }}</p>
                         <p v-if="composeError" class="palette-error" role="alert">{{ composeError }}</p>
                         <div class="actions">
-                            <button type="button" class="small-btn small-btn--primary" :disabled="accepting" @click="accept">
+                            <button type="button" class="small-btn small-btn--primary" :disabled="accepting" @click="askAccept">
                                 <Icon name="check" :size="13" />{{ accepting ? 'Подписание...' : (proposal.basedOn ? 'Принять обновление и подписать' : 'Принять и подписать утверждение') }}
                             </button>
                             <button type="button" class="small-btn" :disabled="composeBusy" @click="openCompose">
@@ -581,7 +625,7 @@ onMounted(load);
                             @change="toggleCandidate(candidate)" />
                         <div class="candidate-row__body">
                             <div class="candidate-row__head">
-                                <strong>{{ candidate.source.research.title || candidate.source.research.id }}</strong>
+                                <strong>{{ candidate.source.research.title || 'Исследование без названия' }}</strong>
                                 <small>версия исследования {{ candidate.source.research.version }}</small>
                                 <PolicyBadge :policy="candidate.source.research.policy" :status="'signed'"
                                     :label="'Политика исследования: ' + policyLabel(candidate.source.research.policy, 'signed')" compact />
@@ -638,6 +682,23 @@ onMounted(load);
                 </div>
             </div>
         </n-modal>
+
+        <ConfirmDialog :show="confirmAcceptOpen" :title="proposal?.basedOn ? 'Принять обновление и подписать?' : 'Подписать утверждение?'"
+            :confirm-label="proposal?.basedOn ? 'Да, принять и подписать' : 'Да, подписать утверждение'"
+            :busy="accepting" @update:show="confirmAcceptOpen = $event" @confirm="confirmAccept">
+            <p v-if="proposal">
+                <strong>{{ proposal.title || 'Утверждение без названия' }}</strong>
+            </p>
+            <p v-if="proposal">
+                В основание войдут {{ results.length }} результатов из {{ sourceResearchCount }} исследований
+                и {{ sourceMaterialCount }} фрагментов-оснований.
+            </p>
+            <p class="policy-note">
+                {{ proposal?.basedOn
+                    ? 'Будет создана новая версия утверждения. Предыдущая версия останется неизменной.'
+                    : 'После подписания содержание и политику утверждения нельзя изменить: изменения возможны только через новое предложение.' }}
+            </p>
+        </ConfirmDialog>
 
         <n-modal v-model:show="mapOpen" preset="card" title="Геометрия из снимка запуска" style="width:min(920px,96vw)">
             <div class="statement-map-modal">

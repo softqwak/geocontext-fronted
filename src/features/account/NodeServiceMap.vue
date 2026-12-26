@@ -60,7 +60,6 @@ const proOptions = { hideAttribution: true };
                 <p v-if="status" class="node-sub">Проверка: {{ dateLabel(status.checkedAt) }}, {{ ageText }}</p>
             </div>
             <div class="node-head-actions">
-                <span v-if="synthetic" class="node-demo" title="Демонстрационные данные">Демо</span>
                 <button v-if="capabilities.viewNode && status" type="button" class="node-btn"
                     :disabled="refreshing" @click="refresh">
                     {{ refreshing ? 'Обновляем...' : 'Обновить' }}
@@ -98,7 +97,7 @@ const proOptions = { hideAttribution: true };
                 </div>
 
                 <p v-if="synthetic" class="node-muted">
-                    Демонстрационный режим: карта построена по синтетическому реестру сервисов.
+                    Учебный режим: карта построена по синтетическому реестру сервисов.
                 </p>
 
                 <div v-if="!graph.nodes.length" class="node-notice" role="status">
@@ -172,20 +171,20 @@ const proOptions = { hideAttribution: true };
 </template>
 
 <style scoped>
-.node-page { display: grid; gap: 10px; padding: 8px; align-content: start; }
+.node-page { display: grid; gap: 12px; padding: 0; align-content: start; }
 .node-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.node-head h2 { margin: 0; }
+.node-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .node-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .node-sub, .node-muted { color: var(--muted); font-size: .92em; }
 .node-demo { color: var(--warning-text); background: var(--warning-bg); padding: 1px 7px; border-radius: 999px; font-size: .86em; font-weight: 600; }
-.node-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: var(--radius); padding: 3px 9px; min-height: 26px; font: inherit; cursor: pointer; }
-.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--primary); }
+.node-btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 0 12px; height: var(--btn-height, 32px); min-height: var(--btn-height, 32px); font-family: inherit; font-size: .92em; line-height: 1; font-weight: 500; cursor: pointer; box-shadow: var(--shadow-sm); }
+.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .node-btn:disabled { opacity: .55; cursor: default; }
 .node-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .node-notice.error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .node-stale { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warning-text) 30%, transparent); border-radius: var(--radius); background: var(--warning-bg); color: var(--warning-text); }
 .node-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.node-badge.state-ok { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-soft-strong); }
+.node-badge.state-ok { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
 .node-badge.state-degraded { color: var(--warning-text); background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-text) 25%, transparent); }
 .node-badge.state-down { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 260px); gap: 10px; align-items: start; }
@@ -202,14 +201,14 @@ const proOptions = { hideAttribution: true };
 .map-canvas :deep(.vue-flow__edge-textbg) { fill: var(--surface); }
 .map-canvas :deep(.vue-flow__background-pattern.dots) { fill: var(--line); }
 .service-node { width: 224px; min-height: 96px; box-sizing: border-box; display: grid; gap: 3px; align-content: center; align-items: stretch; justify-content: stretch; justify-items: stretch; text-align: left; padding: 9px 10px; border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; white-space: normal; }
-.service-node:hover { background: var(--panel); border-color: var(--primary); }
-.service-node.selected { box-shadow: 0 0 0 2px var(--primary-soft-strong); border-color: var(--primary); }
-.service-node.state-ok { border-left-color: var(--primary); }
+.service-node:hover { background: var(--panel); border-color: var(--muted); }
+.service-node.selected { box-shadow: 0 0 0 1px var(--muted); border-color: var(--text); }
+.service-node.state-ok { border-left-color: var(--success); }
 .service-node.state-degraded { border-left-color: var(--warning-text); }
 .service-node.state-down { border-left-color: var(--danger); }
 .service-node-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .service-node-top strong { min-width: 0; overflow-wrap: anywhere; }
-.service-node-role { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .84em; color: var(--muted); overflow-wrap: anywhere; }
+.service-node-role { font-family: var(--mono-family); font-size: .84em; color: var(--muted); overflow-wrap: anywhere; }
 .service-node-meta { font-size: .84em; color: var(--muted); overflow-wrap: anywhere; }
 .map-details { display: grid; gap: 7px; padding: 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 0; }
 .map-details-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; flex-wrap: wrap; }

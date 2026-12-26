@@ -325,7 +325,7 @@ defineExpose({ canLeave, dirty });
                 <n-button :loading="loading" :disabled="loading" @click="reloadLatest">Обновить</n-button>
             </div>
         </div>
-        <small v-if="demoMode">Демонстрационные данные. Изменения сохраняются только в учебном хранилище браузера.</small>
+        <small v-if="demoMode">Учебные данные. Изменения сохраняются только в учебном хранилище браузера.</small>
         <small v-if="!canEdit">Только чтение: управление настройками RAG доступно владельцу установки.</small>
 
         <n-alert v-if="loading && !config" type="info">Загрузка настроек RAG.</n-alert>
@@ -522,7 +522,7 @@ defineExpose({ canLeave, dirty });
 </template>
 
 <style scoped>
-.rag-settings { padding: 8px; }
+.rag-settings { padding: 0; display: grid; gap: 16px; align-content: start; }
 .rag-form {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -547,10 +547,10 @@ defineExpose({ canLeave, dirty });
     padding: 4px 8px;
     border-radius: var(--radius);
 }
-.rag-section { border-top: 1px solid var(--line); padding-top: 8px; }
+.rag-section { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 8px; }
 .rag-section h3 { font-size: 1em; margin: 0; }
 .node-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.node-badge.state-ok { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-soft-strong); }
+.node-badge.state-ok { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
 .node-badge.state-degraded { color: var(--warning-text); background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-text) 25%, transparent); }
 .node-badge.state-down { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .rag-hit { border-top: 1px solid var(--line-soft); padding-top: 6px; }

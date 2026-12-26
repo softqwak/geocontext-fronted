@@ -6,7 +6,7 @@ import {
     agentOf, canDerive, canUse,
     type ResearchApi, type ResearchStudy, type ResearchTemplate,
 } from '../../api/research-model.ts';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import Icon from '../../shared/Icon.vue';
 
@@ -29,7 +29,7 @@ const copyable = computed(() => studies.value
         const needle = query.value.trim().toLowerCase();
         if (!needle) return true;
         return study.title.toLowerCase().includes(needle)
-            || study.authors.some(author => (author.name || author.did).toLowerCase().includes(needle));
+            || study.authors.some(author => (author.name || '').toLowerCase().includes(needle));
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
 
@@ -123,12 +123,12 @@ async function copyStudy(study: ResearchStudy) {
     <div class="research-start">
         <div class="research-start__inner">
             <header class="research-start__header">
-                <router-link to="/" class="back-link">
+                <router-link to="/research" class="back-link">
                     <Icon name="chevron-left" :size="14" />Все исследования
                 </router-link>
                 <h1>Новое исследование</h1>
                 <p>Выберите способ начать исследование: с пустой формы, из своего шаблона или копией доступного исследования.</p>
-                <small v-if="demo">Демо-режим: синтетические агенты, подписи, политики и контрагенты.</small>
+                <small v-if="demo">Учебный режим: синтетические агенты, подписи, политики и контрагенты.</small>
             </header>
 
             <div v-if="error" class="editor-notice editor-notice--error" role="alert">
@@ -182,7 +182,7 @@ async function copyStudy(study: ResearchStudy) {
                         </dl>
                         <div class="template-badges">
                             <PolicyBadge :policy="template.policy" :rights="template.rights" :status="'signed'" compact />
-                            <AuthorChip v-for="item in template.authors" :key="item.did" :agent="agentOf(item)"
+                            <AgentChip v-for="item in template.authors" :key="item.did" :agent="agentOf(item)"
                                 :role="item.role"
                                 :signature="[...template.signatures].reverse().find(s => s.signerDid === item.did)"
                                 compact />
@@ -232,7 +232,7 @@ async function copyStudy(study: ResearchStudy) {
                             </div>
                             <div class="copy-row__authors">
                                 <span v-if="!study.authors.length" class="draft-author">Черновик без подписи</span>
-                                <AuthorChip v-for="item in study.authors" :key="item.did" :agent="agentOf(item)"
+                                <AgentChip v-for="item in study.authors" :key="item.did" :agent="agentOf(item)"
                                     :role="item.role"
                                     :signature="[...study.signatures].reverse().find(s => s.signerDid === item.did)"
                                     compact />

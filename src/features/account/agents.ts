@@ -28,7 +28,7 @@ export function agentsErrorText(caught: unknown) {
         if (caught.code === 'agent_exists') return 'Агент с таким адресом уже подключён.';
         if (caught.code === 'did_exists') return 'Агент с таким DID уже подключён.';
         if (caught.code === 'limit_reached') return 'Достигнут предел дополнительных агентов.';
-        if (caught.code === 'not_connected') return 'Подключение агентов недоступно в демо-режиме.';
+        if (caught.code === 'not_connected') return 'Подключение агентов недоступно в учебном режиме.';
     }
     return 'Не удалось выполнить действие. Проверьте подключение и повторите попытку.';
 }

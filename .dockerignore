@@ -5,6 +5,8 @@
 !tsconfig.json
 !vite.config.mjs
 !Caddyfile
+!public/
+!public/**
 !src/
 !src/**
 !demo/

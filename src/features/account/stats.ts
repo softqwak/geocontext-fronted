@@ -187,7 +187,7 @@ export function activityChartData(activity: ActivityDay[]): ChartData {
         series: [
             { name: 'Исследования', type: 'bar', data: activity.map(day => day.studies) },
             { name: 'Файлы', type: 'bar', data: activity.map(day => day.files) },
-            { name: 'Отчёты', type: 'bar', data: activity.map(day => day.reports) },
+            { name: 'Результаты', type: 'bar', data: activity.map(day => day.reports) },
             { name: 'Успешные запуски', type: 'line', data: activity.map(day => day.runsSucceeded) },
             { name: 'Неуспешные запуски', type: 'line', data: activity.map(day => day.runsFailed) },
         ],

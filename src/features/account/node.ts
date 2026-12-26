@@ -1,7 +1,7 @@
 import type { Edge, Node } from '@xyflow/vue';
 import type {
-    CostEstimate, LlmKeyStatus, LlmUsage, NodeDependency, NodeModels, NodeService, NodeStatus, NodeStorage, Operation,
-    OperationState,
+    CostEstimate, LlmKeyStatus, LlmUsage, NodeDependency, NodeModelStatus, NodeModels, NodeService, NodeStatus,
+    NodeStorage, Operation, OperationState,
 } from '../../api/contract.ts';
 
 export const nodeStateLabels: Record<NodeStatus['status'], string> = {
@@ -67,6 +67,16 @@ export function nodeModelsStatusLabel(status: NodeModels['status']): string {
 
 export function modelReadyLabel(ready: boolean): string {
     return ready ? 'Готова' : 'Недоступна';
+}
+
+export function nodeModelBadgeLabel(model: Pick<NodeModelStatus, 'ready' | 'active'>): string {
+    return model.active ? modelReadyLabel(model.ready) : 'Отключена';
+}
+
+export function nodeModelsModeLabel(mode: NodeModels['mode']): string {
+    if (mode === 'minimal') return 'Минимальный RAG: только генерация по явным источникам';
+    if (mode === 'full') return 'Полный RAG: индексация, поиск и генерация';
+    return 'Режим RAG не указан';
 }
 
 export function modelSourceLabel(source: string): string {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { dateLabel } from '../../api/contract.ts';
 import { runStateLabels, type ResearchRun } from '../../api/research-model.ts';
+import CopyableId from '../../shared/CopyableId.vue';
 
 defineProps<{ runs: ResearchRun[]; loading: boolean; error: string; studyId: string }>();
 const emit = defineEmits<{ retry: []; open: [studyId: string, run: string] }>();
@@ -20,7 +21,10 @@ const emit = defineEmits<{ retry: []; open: [studyId: string, run: string] }>();
                 <span class="status-pill" :class="run.state === 'failed' ? 'archived' : run.state === 'succeeded' ? 'success' : 'draft'">
                     {{ runStateLabels[run.state] }}
                 </span>
-                <span class="diagnostics-row__meta">Запуск {{ run.number || run.id }}</span>
+                <span class="diagnostics-row__meta">
+                    Запуск № {{ run.number || 'по снимку' }}
+                    <CopyableId :value="run.id + ':' + run.version" label="Ссылка на запуск" compact />
+                </span>
                 <button v-if="studyId && run.state === 'succeeded'" type="button" class="small-btn"
                     @click="emit('open', studyId, run.id + ':' + run.version)">Открыть утверждение</button>
             </div>

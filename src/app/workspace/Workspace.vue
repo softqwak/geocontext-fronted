@@ -7,6 +7,8 @@ import type { Capabilities } from '../../api/contract.ts';
 import type { ResearchApi, ResearchStudy } from '../../api/research-model.ts';
 import AppHeader from '../shell/AppHeader.vue';
 import MobileTabBar from '../shell/MobileTabBar.vue';
+import { sectionTitle } from '../shell/navigation.ts';
+import AppFooter from '../../shared/AppFooter.vue';
 import WorkspacePage from './WorkspacePage.vue';
 import { shortcutLabel } from './commands.ts';
 import { useWorkspaceData } from './useWorkspaceData.ts';
@@ -28,10 +30,11 @@ const log = ref<LogEntry[]>([]);
 const help = ref(false);
 
 const routeTitles: Record<string, string> = {
-    home: 'Обзор', library: 'Библиотека', report: 'Пример отчёта', form: 'Новое исследование',
+    home: 'Главная', researches: 'Исследования', library: 'Библиотека', report: 'Результат запуска', form: 'Новое исследование',
     account: 'Личный кабинет', settings: 'Настройки', explorer: 'Проводник', properties: 'Свойства',
     diagnostics: 'Диагностика', document: 'Документ', material: 'Материал', map: 'Карта',
-    result: 'Результат', statement: 'Утверждение', missing: 'Страница не найдена',
+    result: 'Результат запуска', resultStatement: 'Утверждение', statement: 'Утверждение',
+    missing: 'Страница не найдена',
 };
 
 const {
@@ -44,7 +47,7 @@ const {
 });
 
 const item = computed<ResearchStudy | undefined>(() => {
-    if (route.name === 'home') return study(selected.value);
+    if (route.name === 'researches') return study(selected.value);
     if (route.name === 'editor' || route.name === 'map' || route.name === 'result') {
         return study(String(route.params.id ?? ''));
     }
@@ -54,14 +57,14 @@ const item = computed<ResearchStudy | undefined>(() => {
 
 const pageTitle = computed(() => {
     const name = String(route.name ?? '');
-    if (name === 'home') return 'Обзор';
+    if (name === 'home') return 'Главная';
     if (name === 'form') return 'Новое исследование';
     if (['editor', 'map', 'result'].includes(name)) {
         const target = study(String(route.params.id ?? ''));
         const label = target ? (target.title || 'Новое исследование') : String(route.params.id || 'Не найдено');
         return name === 'result' ? 'Результат: ' + label : name === 'map' ? 'Карта: ' + label : label;
     }
-    if (name === 'statement') return 'Утверждение';
+    if (name === 'statement' || name === 'resultStatement') return 'Утверждение';
     if (name === 'material' || name === 'document') {
         return materials.value.find(entry => entry.key.id === String(route.params.id ?? ''))?.name
             ?? (name === 'material' ? 'Материал' : 'Документ');
@@ -74,6 +77,7 @@ const pageTitle = computed(() => {
     }
     return routeTitles[name] ?? 'Геоконтекст';
 });
+const headerTitle = computed(() => sectionTitle(route.path));
 watch(pageTitle, value => {
     document.title = value === 'Геоконтекст' ? value : value + ' | Геоконтекст';
 }, { immediate: true });
@@ -96,7 +100,12 @@ function editable(id: string) {
 }
 
 async function openEditor(id: string, section?: string) {
-    await router.push('/research/' + id);
+    const tab = section === 'history' || section === 'runs' ? 'runs'
+        : section === 'materials' ? 'materials'
+            : section === 'launch' ? 'launch' : undefined;
+    await router.push(tab
+        ? { name: 'editor', params: { id }, query: { tab } }
+        : { name: 'editor', params: { id } });
     await nextTick();
     if (section) page.value?.editor?.section(section);
 }
@@ -169,7 +178,7 @@ onUnmounted(() => { removeGuard?.(); });
 <template>
     <div class="desktop" :class="'density-' + settings.density">
         <AppHeader ref="header" :api="api" :studies="studies" :materials="materials" :commands="commands"
-            :demo="demo" :agent="agent" @expired="emit('expired')" @logout="emit('logout')" />
+            :agent="agent" :page-title="headerTitle" @expired="emit('expired')" @logout="emit('logout')" />
         <main id="content" tabindex="-1" class="app-main">
             <div class="app-page">
                 <WorkspacePage ref="page" :api="api" :research-api="researchApi" :demo="demo" :agent="agent"
@@ -179,6 +188,7 @@ onUnmounted(() => { removeGuard?.(); });
                     @record="(text, error) => record(text, error)" @action="action" />
             </div>
         </main>
+        <AppFooter />
         <MobileTabBar @search="openMobileSearch" @more="openMobileMore" />
 
         <n-modal v-model:show="help" preset="card" title="Горячие клавиши" style="width:min(480px,96vw)">

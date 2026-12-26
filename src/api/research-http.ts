@@ -491,6 +491,14 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             return mapContent(raw);
         },
         async uploadMaterial(file, policyDraft: PolicyDraft) {
+            if (file.type === 'application/pdf' || /[.]pdf$/i.test(file.name)) {
+                const form = new FormData();
+                form.append('file', file);
+                form.append('policy', JSON.stringify({ permissions: policyDraft.permissions }));
+                const response = await json<Raw>('/materials/pdf', 'POST', form, { 'Idempotency-Key': newKey() });
+                rawMaterials.set(idKey(mapKeyAddress(response.data.key)), response.data);
+                return rememberRawMaterial(response.data, true);
+            }
             const geo = /\.geojson$/i.test(file.name);
             const text = await file.text();
             let geoJson: unknown;

@@ -4,11 +4,12 @@ import type { GeoContextApi } from '../../api/api.ts';
 import type { Capabilities } from '../../api/contract.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, modelReadyLabel, modelSourceLabel, nodeModelsBadgeState,
-    nodeModelsStatusLabel, nodeStatusLabel, sectionReasonLabel, serviceFields, serviceStatusLabel, staleAgeSeconds,
-    storageRows,
+    ageLabel, formatNumber, keyStatusLabel, llmCostLabel, modelReadyLabel, modelSourceLabel, nodeModelBadgeLabel,
+    nodeModelsBadgeState, nodeModelsModeLabel, nodeModelsStatusLabel, nodeStatusLabel, sectionReasonLabel,
+    serviceFields, serviceStatusLabel, staleAgeSeconds, storageRows,
 } from './node.ts';
 import { useNodeStatus } from './useNodeStatus.ts';
+import CopyableId from '../../shared/CopyableId.vue';
 
 const props = defineProps<{ api: GeoContextApi; capabilities: Capabilities; demo: boolean }>();
 const emit = defineEmits<{ expired: [] }>();
@@ -28,7 +29,6 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                 <p v-if="status" class="node-sub">Проверка: {{ dateLabel(status.checkedAt) }}, {{ ageText }}</p>
             </div>
             <div class="node-head-actions">
-                <span v-if="synthetic" class="node-demo" title="Демонстрационные данные">Демо</span>
                 <button v-if="capabilities.viewNode && status" type="button" class="node-btn"
                     :disabled="refreshing" @click="refresh">
                     {{ refreshing ? 'Обновляем...' : 'Обновить' }}
@@ -66,7 +66,7 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                 </div>
 
                 <p v-if="synthetic" class="node-muted">
-                    Демонстрационный режим: сведения узла синтетические и не относятся к рабочей установке.
+                    Учебный режим: сведения узла синтетические и не относятся к рабочей установке.
                 </p>
 
                 <section class="node-section" aria-labelledby="node-state-title">
@@ -81,7 +81,7 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                         </div>
                         <div>
                             <dt>Идентификатор</dt>
-                            <dd><code class="node-code">{{ status.node.id }}</code></dd>
+                            <dd><CopyableId :value="status.node.id" label="Идентификатор узла" compact /></dd>
                         </div>
                         <div>
                             <dt>Последняя проверка</dt>
@@ -122,12 +122,13 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                             {{ nodeModelsStatusLabel(status.models.status) }}
                         </span>
                     </div>
+                    <p class="node-muted">{{ nodeModelsModeLabel(status.models.mode) }}</p>
                     <ul class="node-list">
                         <li class="node-item">
                             <div class="node-item-head">
                                 <strong>Эмбеддинги документов</strong>
-                                <span class="node-badge" :class="'state-' + (status.models.embedding.ready ? 'ok' : 'down')">
-                                    {{ modelReadyLabel(status.models.embedding.ready) }}
+                                <span class="node-badge" :class="'state-' + (status.models.embedding.ready && status.models.embedding.active ? 'ok' : 'down')">
+                                    {{ nodeModelBadgeLabel(status.models.embedding) }}
                                 </span>
                             </div>
                             <dl class="node-grid compact">
@@ -152,8 +153,8 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                         <li class="node-item">
                             <div class="node-item-head">
                                 <strong>Реранкер</strong>
-                                <span class="node-badge" :class="'state-' + (status.models.reranker.ready ? 'ok' : 'down')">
-                                    {{ modelReadyLabel(status.models.reranker.ready) }}
+                                <span class="node-badge" :class="'state-' + (status.models.reranker.ready && status.models.reranker.active ? 'ok' : 'down')">
+                                    {{ nodeModelBadgeLabel(status.models.reranker) }}
                                 </span>
                             </div>
                             <dl class="node-grid compact">
@@ -184,6 +185,12 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
                         <div>
                             <dt>API-ключ</dt>
                             <dd>{{ keyStatusLabel({ configured: status.models.generation.keyConfigured }) }}</dd>
+                        </div>
+                        <div>
+                            <dt>Готовность генерации</dt>
+                            <dd>{{ status.models.generation.ready == null
+                                ? 'Не проверяется'
+                                : modelReadyLabel(status.models.generation.ready) }}</dd>
                         </div>
                     </dl>
                 </section>
@@ -246,17 +253,17 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
 </template>
 
 <style scoped>
-.node-page { display: grid; gap: 10px; padding: 8px; align-content: start; }
+.node-page { display: grid; gap: 12px; padding: 0; align-content: start; }
 .node-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.node-head h2 { margin: 0; }
+.node-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .node-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .node-sub, .node-muted { color: var(--muted); font-size: .92em; }
 .node-demo { color: var(--warning-text); background: var(--warning-bg); padding: 1px 7px; border-radius: 999px; font-size: .86em; font-weight: 600; }
-.node-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: var(--radius); padding: 3px 9px; min-height: 26px; font: inherit; cursor: pointer; }
-.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--primary); }
+.node-btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 0 12px; height: var(--btn-height, 32px); min-height: var(--btn-height, 32px); font-family: inherit; font-size: .92em; line-height: 1; font-weight: 500; cursor: pointer; box-shadow: var(--shadow-sm); }
+.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .node-btn:disabled { opacity: .55; cursor: default; }
-.node-section { display: grid; gap: 6px; padding: 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.node-section h3 { margin: 0; font-size: 1em; }
+.node-section { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.node-section h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .node-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .node-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 12px; margin: 0; }
 .node-grid.compact { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
@@ -264,12 +271,12 @@ const ageText = computed(() => status.value ? ageLabel(staleAgeSeconds(status.va
 .node-grid dt { color: var(--muted); font-size: .86em; }
 .node-grid dd { margin: 0; overflow-wrap: anywhere; }
 .node-wide { grid-column: 1 / -1; }
-.node-code { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .92em; overflow-wrap: anywhere; }
+.node-code { font-family: var(--mono-family); font-size: .92em; overflow-wrap: anywhere; }
 .node-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.node-item { border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 7px; background: var(--surface); display: grid; gap: 5px; }
+.node-item { border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 10px 12px; background: var(--surface); display: grid; gap: 6px; }
 .node-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .node-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.node-badge.state-ok { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-soft-strong); }
+.node-badge.state-ok { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
 .node-badge.state-degraded { color: var(--warning-text); background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-text) 25%, transparent); }
 .node-badge.state-down { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .node-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }

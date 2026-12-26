@@ -157,7 +157,7 @@ test('Chart helpers map daily activity and token series', () => {
     const active = activityChartData(activity);
     assert.deepEqual(active.categories, ['20.12', '21.12']);
     assert.deepEqual(active.series.map(series => series.name),
-        ['Исследования', 'Файлы', 'Отчёты', 'Успешные запуски', 'Неуспешные запуски']);
+        ['Исследования', 'Файлы', 'Результаты', 'Успешные запуски', 'Неуспешные запуски']);
     assert.deepEqual(active.series[0].data, [1, 0]);
     assert.equal(active.series[3].type, 'line');
     assert.deepEqual(active.series[4].data, [1, 0]);

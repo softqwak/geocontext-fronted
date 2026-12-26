@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "schemaId": "research-report",
   "schemaVersion": 1,
-  "title": "Учебный отчёт",
+  "title": "Учебный результат",
   "runId": "demo-run",
   "sources": [{ "id": "demo-material", "version": 2 }],
   "blocks": [

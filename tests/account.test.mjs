@@ -118,6 +118,14 @@ test('Strict validators accept demo responses and reject secret fields', async (
     assert.ok(isPersonalStats(stats));
     assert.ok(isNodeStatus(node));
     assert.ok(node.models && isNodeModels(node.models));
+    assert.equal(isNodeModels({
+        ...node.models, mode: 'minimal',
+        embedding: { ...node.models.embedding, ready: false, active: false },
+        reranker: { ...node.models.reranker, ready: false, active: false },
+        generation: { ...node.models.generation, ready: true },
+    }), true);
+    assert.equal(isNodeModels({ ...node.models, mode: 'future' }), false);
+    assert.equal(isNodeModels({ ...node.models, generation: { ...node.models.generation, ready: 'yes' } }), false);
     assert.equal(isNodeStatus({ ...node, models: undefined }), true);
     assert.equal(isNodeStatus({
         ...node, models: { ...node.models, embedding: { ...node.models.embedding, apiKey: 'sk-secret' } },

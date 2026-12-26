@@ -5,9 +5,10 @@ import { createDemoApi } from '../src/api/demo/demo-api.ts';
 import { isNodeStatus } from '../src/api/contract.ts';
 import {
     ageLabel, availabilityLabel, buildServiceGraph, demoExampleAllowed, formatBytes, formatCost, formatNumber,
-    isNodeStale, keyStatusLabel, llmCostLabel, modelReadyLabel, modelSourceLabel, nodeModelsBadgeState,
-    nodeModelsStatusLabel, nodeStatusLabel, operationDetail, operationStateLabel, pollDelayMs, sectionReasonLabel,
-    serviceFields, serviceMetrics, serviceStatusLabel, staleAgeSeconds, storageRows,
+    isNodeStale, keyStatusLabel, llmCostLabel, modelReadyLabel, modelSourceLabel, nodeModelBadgeLabel,
+    nodeModelsBadgeState, nodeModelsModeLabel, nodeModelsStatusLabel, nodeStatusLabel, operationDetail,
+    operationStateLabel, pollDelayMs, sectionReasonLabel, serviceFields, serviceMetrics, serviceStatusLabel,
+    staleAgeSeconds, storageRows,
 } from '../src/features/account/node.ts';
 
 function memoryStorage() {
@@ -45,6 +46,12 @@ test('Node labels, service metrics and optional fields are data driven', () => {
     assert.equal(nodeModelsBadgeState('degraded'), 'degraded');
     assert.equal(modelReadyLabel(true), 'Готова');
     assert.equal(modelReadyLabel(false), 'Недоступна');
+    assert.equal(nodeModelBadgeLabel({ ready: true, active: true }), 'Готова');
+    assert.equal(nodeModelBadgeLabel({ ready: false, active: true }), 'Недоступна');
+    assert.equal(nodeModelBadgeLabel({ ready: false, active: false }), 'Отключена');
+    assert.match(nodeModelsModeLabel('minimal'), /Минимальный RAG/);
+    assert.match(nodeModelsModeLabel('full'), /Полный RAG/);
+    assert.ok(nodeModelsModeLabel(undefined).length > 0);
     assert.equal(modelSourceLabel('bundled'), 'Входит в поставку');
     assert.equal(modelSourceLabel('local'), 'Локальный хост');
 

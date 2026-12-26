@@ -83,7 +83,7 @@ export function useWorkspaceCommands(options: {
             { group: 'Инструменты', label: 'Обновить список', icon: 'refresh-cw', execute: () => options.onRefresh() },
             { group: 'Инструменты', label: 'Поиск команды', icon: 'command', tool: 'Команды',
                 shortcut: 'Ctrl+K', execute: () => options.openCommands() },
-            ...demo ? [{ group: 'Справка', label: 'Пример отчёта', icon: 'file-text' as const,
+            ...demo ? [{ group: 'Справка', label: 'Пример результата запуска', icon: 'file-text' as const,
                 execute: () => router.push('/reports/demo-run') }] : [],
             { group: 'Справка', label: 'Горячие клавиши', icon: 'keyboard', shortcut: 'F1',
                 execute: () => { help.value = true; } },

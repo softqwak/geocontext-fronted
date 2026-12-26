@@ -14,6 +14,7 @@ CMD ["npm", "run", "dev:demo", "--", "--host", "0.0.0.0", "--configLoader", "nat
 FROM dependencies AS build
 COPY index.html vite.config.mjs tsconfig.json Caddyfile ./
 COPY src ./src
+COPY public ./public
 COPY demo ./demo
 COPY tests ./tests
 COPY contract ./contract

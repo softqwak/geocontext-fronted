@@ -270,11 +270,13 @@ export type NodeGenerationStatus = {
     model: string | null;
     external: boolean;
     keyConfigured: boolean;
+    ready?: boolean | null;
 };
 
 export type NodeModels = {
     checkedAt: string;
     status: 'ok' | 'degraded' | 'down' | 'disabled';
+    mode?: 'full' | 'minimal';
     embedding: NodeModelStatus;
     reranker: NodeModelStatus;
     generation: NodeGenerationStatus;
@@ -369,6 +371,7 @@ function isNodeModelStatus(value: unknown, role: NodeModelStatus['role']): value
 function isNodeGenerationStatus(value: unknown): value is NodeGenerationStatus {
     return isRecord(value) && nullableString(value.provider) && nullableString(value.model)
         && typeof value.external === 'boolean' && typeof value.keyConfigured === 'boolean'
+        && (value.ready === undefined || value.ready === null || typeof value.ready === 'boolean')
         && !hasSecretField(value);
 }
 
@@ -376,6 +379,7 @@ export function isNodeModels(value: unknown): value is NodeModels {
     return isRecord(value) && isDateTime(value.checkedAt)
         && (value.status === 'ok' || value.status === 'degraded' || value.status === 'down'
             || value.status === 'disabled')
+        && (value.mode === undefined || value.mode === 'full' || value.mode === 'minimal')
         && isNodeModelStatus(value.embedding, 'embedding')
         && isNodeModelStatus(value.reranker, 'reranker')
         && isNodeGenerationStatus(value.generation)

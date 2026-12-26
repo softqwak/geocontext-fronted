@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api/api.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
@@ -8,10 +8,14 @@ import {
 } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
-import AuthorChip from './AuthorChip.vue';
+import { defineAsyncComponent } from 'vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
+import CopyableId from '../../shared/CopyableId.vue';
+import DocumentContent from '../../shared/DocumentContent.vue';
 import Icon from '../../shared/Icon.vue';
 
+const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'));
 const props = defineProps<{
     api: ResearchApi;
     id: string;
@@ -22,10 +26,12 @@ const emit = defineEmits<{ expired: []; loaded: [name: string] }>();
 
 const loading = ref(true);
 const error = ref('');
+const copied = ref(false);
 const material = shallowRef<MaterialVersion>();
 const content = shallowRef<MaterialContent>();
 const shapes = shallowRef<Shape[]>([]);
 let request = 0;
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 const layers = computed<MapLayer[]>(() => {
     if (!material.value) return [];
@@ -78,7 +84,31 @@ async function load() {
     }
 }
 
+async function copyText() {
+    if (!content.value) return;
+    const value = content.value.text ?? hasGeoText.value;
+    if (!value) return;
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(value);
+        } else {
+            const area = document.createElement('textarea');
+            area.value = value;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand('copy');
+            area.remove();
+        }
+        copied.value = true;
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => { copied.value = false; }, 1600);
+    } catch { /* Копирование недоступно в этом браузере. */ }
+}
+
 watch(() => [props.id, props.version] as const, () => { void load(); }, { immediate: true });
+onUnmounted(() => clearTimeout(copyTimer));
 </script>
 
 <template>
@@ -102,6 +132,10 @@ watch(() => [props.id, props.version] as const, () => { void load(); }, { immedi
                             <Icon name="chevron-left" :size="14" />Библиотека
                         </router-link>
                         <div class="material-page__actions">
+                            <button v-if="content.text || hasGeoText" type="button" class="small-btn" @click="copyText">
+                                <Icon :name="copied ? 'check' : 'copy'" :size="13" />
+                                {{ copied ? 'Скопировано' : 'Копировать' }}
+                            </button>
                             <button type="button" class="small-btn" @click="load">
                                 <Icon name="refresh-cw" :size="13" />Обновить
                             </button>
@@ -123,7 +157,7 @@ watch(() => [props.id, props.version] as const, () => { void load(); }, { immedi
                     <h1>{{ material.name }}</h1>
 
                     <div class="material-page__attribution">
-                        <AuthorChip :agent="material.author" :signature="signature" compact />
+                        <AgentChip :agent="material.author" :signature="signature" compact />
                         <PolicyBadge :policy="material.policy" :rights="material.rights" :status="material.status" compact />
                         <span v-if="signature && !signature.verified" class="status-pill error">Подпись не проверена</span>
                         <small v-if="material.excerpt" class="material-page__excerpt">{{ material.excerpt }}</small>
@@ -139,31 +173,42 @@ watch(() => [props.id, props.version] as const, () => { void load(); }, { immedi
                             <pre>{{ hasGeoText }}</pre>
                         </details>
                     </template>
-                    <pre v-else class="material-page__text">{{ content.text || 'Текст материала пуст.' }}</pre>
+                    <PdfViewer v-else-if="content.mediaType === 'application/pdf'" :key="material.id + ':' + material.version"
+                        :url="'/api/v2/materials/' + encodeURIComponent(material.id) + '/' + encodeURIComponent(material.version) + '/pdf'" />
+                    <DocumentContent v-else :text="content.text || ''" :media-type="content.mediaType"
+                        :name="material.name" empty-text="Текст материала пуст." />
                 </section>
 
                 <details class="material-page__technical">
                     <summary>Технические сведения и версии</summary>
                     <dl>
                         <dt>ID материала</dt>
-                        <dd><code class="identifier">{{ material.id }}</code></dd>
+                        <dd><CopyableId :value="material.id" label="ID материала" compact /></dd>
                         <dt>Редакция</dt>
                         <dd>{{ versionLabel(material.version) }} из {{ versionLabel(material.latestVersion) }}</dd>
                         <template v-if="material.etag">
                             <dt>ETag</dt>
-                            <dd><code class="identifier">{{ material.etag }}</code></dd>
+                            <dd><CopyableId :value="material.etag" label="ETag материала" compact /></dd>
                         </template>
                         <template v-if="material.previous">
                             <dt>Предыдущая редакция</dt>
-                            <dd>{{ material.previous.id }}, редакция {{ versionLabel(material.previous.version) }}</dd>
+                            <dd>
+                                редакция {{ versionLabel(material.previous.version) }}
+                                <CopyableId :value="material.previous.id + ':' + material.previous.version"
+                                    label="Предыдущая редакция материала" compact />
+                            </dd>
                         </template>
                         <template v-if="material.derivedFrom">
                             <dt>Производный от</dt>
-                            <dd>{{ material.derivedFrom.id }}, редакция {{ versionLabel(material.derivedFrom.version) }}</dd>
+                            <dd>
+                                редакция {{ versionLabel(material.derivedFrom.version) }}
+                                <CopyableId :value="material.derivedFrom.id + ':' + material.derivedFrom.version"
+                                    label="Исходный материал" compact />
+                            </dd>
                         </template>
                         <template v-if="material.sha256">
                             <dt>SHA-256</dt>
-                            <dd><code class="identifier">{{ material.sha256 }}</code></dd>
+                            <dd><CopyableId :value="material.sha256" label="SHA-256 материала" compact /></dd>
                         </template>
                     </dl>
                 </details>

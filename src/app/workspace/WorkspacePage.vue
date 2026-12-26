@@ -6,10 +6,12 @@ import type { Capabilities, Material, VersionRef } from '../../api/contract.ts';
 import {
     parseVersionValue, type ResearchApi, type ResearchStudy,
 } from '../../api/research-model.ts';
+import HomePage from '../../features/home/HomePage.vue';
 import ResearchCatalog from '../../features/research/ResearchCatalog.vue';
 import Editor from '../../features/research/Editor.vue';
 import ResearchStart from '../../features/research/ResearchStart.vue';
 import ResearchStatement from '../../features/research/ResearchStatement.vue';
+import ResearchResult from '../../features/research/ResearchResult.vue';
 import ResearchMapPage from '../../features/research/ResearchMapPage.vue';
 import MaterialPage from '../../features/research/MaterialPage.vue';
 import Library from '../../features/library/Library.vue';
@@ -80,13 +82,13 @@ async function findMaterial(key: VersionRef) {
     library.value?.focusMaterial(key);
 }
 async function filter(label: string) {
-    await router.push('/');
+    await router.push('/research');
     await nextTick();
     if (home.value) home.value.filter = label === 'Исследования' || label === 'Все'
         ? 'all' : label === 'Избранное' ? 'favorite' : 'archive';
 }
 async function openAccountResearch(id: string, runId: string | null) {
-    await router.push('/research/' + id);
+    await router.push({ name: 'editor', params: { id }, query: { tab: 'runs' } });
     await nextTick();
     if (runId) editor.value?.section('history');
 }
@@ -100,7 +102,9 @@ defineExpose({ editor, home, library, canLeave, filter });
 </script>
 
 <template>
-    <ResearchCatalog v-if="route.name === 'home'" ref="home"
+    <HomePage v-if="route.name === 'home'" :studies="studies" :materials="materials" :agent="agent" />
+
+    <ResearchCatalog v-else-if="route.name === 'researches'" ref="home"
         :api="researchApi" :list="studies" :selected="selected" :editable="editable" :reload="props.reload"
         @select="study => emit('select', study.id)" @removed="emit('changed')"
         @open="id => router.push('/research/' + id)" @expired="emit('expired')"
@@ -127,7 +131,10 @@ defineExpose({ editor, home, library, canLeave, filter });
     <ResearchMapPage v-else-if="route.name === 'map'" :api="researchApi" :id="researchId()"
         @expired="emit('expired')" />
 
-    <ResearchStatement v-else-if="route.name === 'result'" :api="researchApi" :research-id="researchId()"
+    <ResearchResult v-else-if="route.name === 'result'" :api="researchApi" :research-id="researchId()"
+        :run-id="String(route.params.run ?? '')" :active="true" @expired="emit('expired')" />
+
+    <ResearchStatement v-else-if="route.name === 'resultStatement'" :api="researchApi" :research-id="researchId()"
         :run-id="String(route.params.run ?? '')" :active="true" @expired="emit('expired')" @saved="openStatement" />
 
     <ResearchStatement v-else-if="route.name === 'statement'" :api="researchApi" :research-id="researchId()"
@@ -144,14 +151,15 @@ defineExpose({ editor, home, library, canLeave, filter });
         @source="openSource" @filter="filter" @inspect="openProperties" @search="findMaterial"
         @error="emit('record', 'Материал недоступен', true)" />
 
-    <PropertiesPage v-else-if="route.name === 'properties'" :api="api" :studies="studies" :materials="materials"
+    <PropertiesPage v-else-if="route.name === 'properties'" :api="api" :research-api="researchApi"
+        :studies="studies" :materials="materials"
         @event="(text, error) => emit('record', text, error)" />
 
     <DiagnosticsPage v-else-if="route.name === 'diagnostics'" :api="api" :research-api="researchApi"
         :studies="studies" :log="log" @expired="emit('expired')"
         @event="(text, error) => emit('record', text, error)" />
 
-    <Reader v-else-if="['document', 'report'].includes(String(route.name))" :api="api"
+    <Reader :key="route.fullPath" v-else-if="['document', 'report'].includes(String(route.name))" :api="api"
         :source="route.name === 'document' ? { id: researchId(), version: Number(route.params.version) || 0 } : undefined"
         :geo="route.name === 'document' && materials.some(m => m.key.id === researchId() && m.kind === 'geojson')"
         :run="route.name === 'report' ? 'demo-run' : String(route.query.run ?? '')"
@@ -162,7 +170,7 @@ defineExpose({ editor, home, library, canLeave, filter });
             <div class="page-card page-empty">
                 <h1>Страница не найдена</h1>
                 <p>Проверьте адрес или вернитесь к исследованиям.</p>
-                <router-link to="/" class="small-btn small-btn--primary">К исследованиям</router-link>
+                <router-link to="/research" class="small-btn small-btn--primary">К исследованиям</router-link>
             </div>
         </div>
     </section>

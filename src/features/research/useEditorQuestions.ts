@@ -330,7 +330,7 @@ export function useEditorQuestions(options: {
         question.statements = list;
         selectedQuestionId.value = question.id;
         changed();
-        showNotice('Утверждение «' + copy.title + '» добавлено как контекст вопроса.');
+        showNotice('Утверждение «' + copy.title + '» добавлено к вопросу.');
     }
     function attachStatement(questionId: string, statement: Statement) {
         attachStatementContext(questionId, statementContextOf(statement));
@@ -344,7 +344,7 @@ export function useEditorQuestions(options: {
         if (!target) return;
         target.statements = (target.statements ?? []).filter(item => !(item.id === context.id && sameVersion(item.version, context.version)));
         changed();
-        showNotice('Утверждение «' + context.title + '» удалено из контекста вопроса.');
+        showNotice('Утверждение «' + context.title + '» удалено из вопроса.');
     }
     async function updateMaterial(question: ResearchQuestion, material: MaterialVersion) {
         if (!questionEditable(question)) {

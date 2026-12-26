@@ -4,10 +4,13 @@ import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError } from '../../api/api.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    canDerive, canSupplement, cloneStudy, questionReady, runStateLabels,
+    agentOf, canDerive, canSupplement, cloneStudy, questionReady, runStateLabels,
     type ResearchApi, type ResearchRun, type ResearchStudy, type StudyInput,
 } from '../../api/research-model.ts';
+import AgentChip from '../../shared/AgentChip.vue';
+import ConfirmDialog from '../../shared/ConfirmDialog.vue';
 import Icon from '../../shared/Icon.vue';
+import { useRememberedRef, useRememberedScroll } from '../../shared/page-state.ts';
 
 const props = defineProps<{
     api: ResearchApi;
@@ -24,9 +27,11 @@ const emit = defineEmits<{
     event: [text: string];
 }>();
 
-const query = ref('');
-const filter = ref<'all' | 'favorite' | 'archive'>('all');
-const status = ref('');
+const query = useRememberedRef('research-catalog.query', '');
+const filter = useRememberedRef<'all' | 'favorite' | 'archive'>('research-catalog.filter', 'all');
+const status = useRememberedRef('research-catalog.status', '');
+const catalogEl = ref<HTMLElement>();
+useRememberedScroll('research-catalog', catalogEl);
 const tour = ref(false);
 const error = ref('');
 const busyId = ref('');
@@ -37,6 +42,7 @@ const historyRuns = ref<ResearchRun[]>([]);
 const historyLoading = ref(false);
 const historyError = ref('');
 const deleteTarget = ref<ResearchStudy>();
+const archiveTarget = ref<ResearchStudy>();
 
 const shown = computed(() => props.list
     .filter(study => filter.value === 'archive' ? study.archived
@@ -50,7 +56,7 @@ const shown = computed(() => props.list
         if (!needle) return true;
         return study.title.toLowerCase().includes(needle)
             || study.questions.some(question => question.text.toLowerCase().includes(needle))
-            || study.authors.some(author => (author.name || author.did).toLowerCase().includes(needle));
+            || study.authors.some(author => (author.name || '').toLowerCase().includes(needle));
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
 
@@ -95,6 +101,16 @@ function studyFacts(study: ResearchStudy) {
     return `${questions} ${plural(questions, 'вопрос', 'вопроса', 'вопросов')}, ${materials} ${plural(materials, 'материал', 'материала', 'материалов')}`;
 }
 
+function primaryAgent(study: ResearchStudy) {
+    const author = study.authors[0];
+    return author ? agentOf(author) : agentOf(study.owner);
+}
+
+function primarySignature(study: ResearchStudy) {
+    const did = study.authors[0]?.did ?? study.owner.did;
+    return [...study.signatures].reverse().find(signature => signature.signerDid === did);
+}
+
 function shortDate(iso: string) {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return dateLabel(iso);
@@ -109,9 +125,9 @@ function shortDate(iso: string) {
 function nextStep(study: ResearchStudy) {
     if (study.latestSuccessfulRunId) {
         return {
-            label: 'Открыть ответ',
-            hint: 'Результат готов: проверьте основание и примите решение',
-            icon: 'circle-check' as const,
+            label: 'Открыть результат',
+            hint: 'Результат готов: проверьте ответ и основание',
+            icon: 'file-text' as const,
             kind: 'result' as const,
         };
     }
@@ -197,10 +213,7 @@ function choose(study: ResearchStudy, command: string) {
             await props.api.setFavorite(study.id, !study.favorite, latest.etag);
         }, 'Не удалось изменить избранное.');
     } else if (command === 'archive') {
-        void run(study, async () => {
-            const latest = await props.api.get(study.id);
-            await props.api.setArchived(study.id, !study.archived, latest.etag);
-        }, 'Не удалось изменить архив.');
+        archiveTarget.value = study;
     } else if (command === 'delete') {
         deleteTarget.value = study;
     }
@@ -243,6 +256,16 @@ async function openHistory(study: ResearchStudy) {
         historyLoading.value = false;
     }
 }
+async function confirmArchive() {
+    const study = archiveTarget.value;
+    archiveTarget.value = undefined;
+    if (!study) return;
+    await run(study, async () => {
+        const latest = await props.api.get(study.id);
+        await props.api.setArchived(study.id, !study.archived, latest.etag);
+    }, 'Не удалось изменить архив.');
+}
+
 async function confirmDelete() {
     const study = deleteTarget.value;
     deleteTarget.value = undefined;
@@ -256,7 +279,7 @@ async function confirmDelete() {
 </script>
 
 <template>
-    <div class="catalog research-catalog">
+    <div ref="catalogEl" class="catalog research-catalog">
         <h1 class="catalog-sr-title">{{ title }}</h1>
 
         <div class="catalog-topbar">
@@ -275,7 +298,7 @@ async function confirmDelete() {
                     placeholder="Поиск по названию, вопросу или автору" />
             </div>
             <div class="catalog-filters">
-                <div class="catalog-scope" role="group" aria-label="Отбор исследований">
+                <div class="catalog-scope tabs-nav" role="group" aria-label="Отбор исследований">
                     <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">
                         Все<span class="catalog-scope__count">{{ scopeCounts.all }}</span>
                     </button>
@@ -322,31 +345,6 @@ async function confirmDelete() {
                             @blur="applyRename(study)" />
                         <router-link v-else class="study-title" :to="{ name: 'editor', params: { id: study.id } }"
                             @click="emit('select', study)">{{ study.title || 'Без названия' }}</router-link>
-                        <div class="research-row__tools">
-                            <button v-if="study.owned" type="button" class="icon-btn favorite" :class="{ active: study.favorite }"
-                                :disabled="busyId === study.id"
-                                :aria-label="study.favorite ? 'Убрать из избранного' : 'В избранное'"
-                                :title="study.favorite ? 'Убрать из избранного' : 'В избранное'"
-                                @click.stop="choose(study, 'favorite')">
-                                <Icon name="star" :size="16" :filled="study.favorite" />
-                            </button>
-                            <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
-                                <template #trigger>
-                                    <button type="button" class="icon-btn" :disabled="busyId === study.id"
-                                        :aria-label="'Действия: ' + study.title" title="Действия"
-                                        @click.stop><Icon name="ellipsis" :size="17" /></button>
-                                </template>
-                                <div class="question-menu" role="menu" :aria-label="'Действия: ' + study.title">
-                                    <button type="button" role="menuitem" @click="choose(study, 'open')">Открыть</button>
-                                    <button v-for="item in menu(study)" :key="item.id" type="button" role="menuitem"
-                                        :class="{ 'action-danger': item.danger }" :disabled="item.disabled"
-                                        :title="item.reason || item.label" @click="choose(study, item.id)">
-                                        <span>{{ item.label }}</span>
-                                        <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
-                                    </button>
-                                </div>
-                            </n-popover>
-                        </div>
                     </div>
                     <div class="research-row__meta">
                         <span class="status-pill" :class="study.archived ? 'archived' : study.latestSuccessfulRunId ? 'success' : 'draft'">
@@ -355,8 +353,33 @@ async function confirmDelete() {
                         </span>
                         <span class="research-row__facts">{{ studyFacts(study) }}</span>
                         <time :datetime="study.updatedAt">{{ shortDate(study.updatedAt) }}</time>
-                        <span v-if="!study.owned" class="research-row__owner">{{ study.owner.name }}</span>
+                        <AgentChip :agent="primaryAgent(study)" :signature="primarySignature(study)" compact />
                     </div>
+                </div>
+                <div class="research-row__tools">
+                    <button v-if="study.owned" type="button" class="icon-btn favorite" :class="{ active: study.favorite }"
+                        :disabled="busyId === study.id"
+                        :aria-label="study.favorite ? 'Убрать из избранного' : 'В избранное'"
+                        :title="study.favorite ? 'Убрать из избранного' : 'В избранное'"
+                        @click.stop="choose(study, 'favorite')">
+                        <Icon name="star" :size="16" :filled="study.favorite" />
+                    </button>
+                    <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
+                        <template #trigger>
+                            <button type="button" class="icon-btn" :disabled="busyId === study.id"
+                                :aria-label="'Действия: ' + study.title" title="Действия"
+                                @click.stop><Icon name="ellipsis" :size="17" /></button>
+                        </template>
+                        <div class="question-menu" role="menu" :aria-label="'Действия: ' + study.title">
+                            <button type="button" role="menuitem" @click="choose(study, 'open')">Открыть</button>
+                            <button v-for="item in menu(study)" :key="item.id" type="button" role="menuitem"
+                                :class="{ 'action-danger': item.danger }" :disabled="item.disabled"
+                                :title="item.reason || item.label" @click="choose(study, item.id)">
+                                <span>{{ item.label }}</span>
+                                <small v-if="item.disabled && item.reason">{{ item.reason }}</small>
+                            </button>
+                        </div>
+                    </n-popover>
                 </div>
                 <router-link v-if="nextStep(study).kind === 'result'" class="research-row__cta"
                     :to="{ name: 'result', params: { id: study.id, run: study.latestSuccessfulRunId } }"
@@ -438,15 +461,23 @@ async function confirmDelete() {
                             </span>
                             <router-link v-if="run.state === 'succeeded'" class="small-btn"
                                 :to="{ name: 'result', params: { id: historyStudy!.id, run: run.id + ':' + run.version } }"
-                                @click="historyStudy = undefined">Открыть утверждение</router-link>
+                                @click="historyStudy = undefined">
+                                <Icon name="file-text" :size="13" />Результат
+                            </router-link>
                         </div>
                         <div class="run-card__meta">
-                            <AuthorChip :agent="run.executor" :signature="run.signature" compact />
+                            <AgentChip :agent="run.executor" :signature="run.signature" compact />
                         </div>
                     </li>
                 </ol>
             </div>
         </n-modal>
+
+        <ConfirmDialog :show="!!archiveTarget" :title="archiveTarget?.archived ? 'Восстановить из архива?' : 'Архивировать исследование?'"
+            :message="archiveTarget ? 'Исследование «' + (archiveTarget.title || 'Без названия') + '» ' + (archiveTarget.archived ? 'вернётся в список активных.' : 'будет перенесено в архив.') : ''"
+            :confirm-label="archiveTarget?.archived ? 'Да, восстановить' : 'Да, архивировать'"
+            :danger="!archiveTarget?.archived" :busy="!!busyId"
+            @update:show="value => { if (!value) archiveTarget = undefined; }" @confirm="confirmArchive" />
 
         <n-modal :show="!!deleteTarget" preset="card" title="Удалить исследование?" style="width:min(460px,95vw)"
             @update:show="value => { if (!value) deleteTarget = undefined; }">

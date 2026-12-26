@@ -123,9 +123,9 @@ onMounted(() => {
                         <span class="agents-badge" :class="{ dynamic: agent.source === 'cabinet' }">
                             {{ agent.source === 'cabinet' ? 'подключён в кабинете' : 'из конфигурации' }}
                         </span>
+                        <CopyableId :value="agent.did" label="DID агента" compact />
                     </div>
                     <p class="agents-url"><code>{{ agent.url }}</code></p>
-                    <p class="agents-did"><span>DID:</span> <CopyableId :value="agent.did" label="DID агента" /></p>
                     <p v-if="agent.addedAt" class="agents-muted">
                         Добавлен: {{ new Date(agent.addedAt).toLocaleString('ru') }}
                     </p>
@@ -169,36 +169,38 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.agents-page { display: grid; gap: 12px; padding: 8px; align-content: start; }
+.agents-page { display: grid; gap: 16px; padding: 0; align-content: start; }
 .agents-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.agents-head h2 { margin: 0; }
+.agents-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .agents-muted { color: var(--muted); font-size: .92em; margin: 0; }
 .agents-section { display: grid; gap: 8px; }
 .agents-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.agents-section-head h3 { margin: 0; font-size: 1em; }
-.agents-card { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.agents-section-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.agents-card { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .agents-card.pending { border-color: color-mix(in srgb, var(--warning-text) 35%, var(--line)); }
 .agents-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.agents-card-head :deep(.identifier-wrap--compact) { margin-left: auto; }
 .agents-url, .agents-did { margin: 0; overflow-wrap: anywhere; font-size: .92em; }
 .agents-did { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .agents-did > span:first-child { color: var(--muted); }
 .agents-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .agents-badge.warning { color: var(--warning-text); background: var(--warning-bg); }
-.agents-badge.dynamic { color: var(--primary); }
+.agents-badge.dynamic { color: var(--text); }
 .agents-form { display: grid; gap: 8px; }
 .agents-form label { display: grid; gap: 4px; font-weight: 600; }
-.agents-form input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.agents-form input { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; }
 .agents-toggle { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .agents-toggle input { width: auto; margin: 0; }
 .agents-hint { margin: 0; color: var(--muted); font-size: .88em; }
 .agents-warning { margin: 0; color: var(--danger); font-size: .9em; }
 .agents-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.agents-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: var(--radius); padding: 5px 10px; min-height: 28px; font: inherit; cursor: pointer; }
-.agents-btn:hover:not(:disabled) { background: var(--hover); color: var(--primary); }
+.agents-btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 0 12px; height: var(--btn-height, 32px); min-height: var(--btn-height, 32px); font-family: inherit; font-size: .92em; line-height: 1; font-weight: 500; cursor: pointer; box-shadow: var(--shadow-sm); }
+.agents-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .agents-btn:disabled { opacity: .55; cursor: default; }
-.agents-btn.primary { background: var(--primary); color: var(--primary-on); border-color: var(--primary); }
+.agents-btn.primary { background: var(--cta-bg); color: var(--cta-fg); border-color: var(--cta-bg); }
+.agents-btn.primary:hover:not(:disabled) { background: var(--cta-hover); border-color: var(--cta-hover); color: var(--cta-fg); }
 .agents-btn.danger { color: var(--danger); }
 .agents-notice { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
-.agents-notice.success { color: var(--primary); background: var(--hover); }
+.agents-notice.success { color: var(--text); background: var(--surface); border-color: var(--line); }
 .agents-notice.error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 </style>

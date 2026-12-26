@@ -31,13 +31,13 @@ function render() {
     if (!host.value) return;
     if (!chart) chart = init(host.value);
     const dark = document.documentElement.dataset.theme === 'dark';
-    const text = cssValue('--text', '#23332f');
-    const muted = cssValue('--muted', '#596964');
-    const line = cssValue('--line', '#d7dede');
-    const panel = cssValue('--panel', dark ? '#18211e' : '#ffffff');
+    const text = cssValue('--text', '#1f2328');
+    const muted = cssValue('--muted', '#59636e');
+    const line = cssValue('--line', '#d0d7de');
+    const panel = cssValue('--panel', dark ? '#161b22' : '#ffffff');
     const palette = dark
-        ? ['#5ec4a4', '#7aa7ff', '#f0b75e', '#f97066', '#b79cff']
-        : ['#08694f', '#2563eb', '#b45309', '#b42318', '#7c3aed'];
+        ? ['#4493f8', '#3fb950', '#f0883e', '#f85149', '#ab7df8']
+        : ['#0969da', '#1a7f37', '#bc4c00', '#cf222e', '#8250df'];
     const option: EChartsCoreOption = {
         animation: !settings.reducedMotion,
         color: palette,
@@ -45,7 +45,9 @@ function render() {
             trigger: 'axis',
             backgroundColor: panel,
             borderColor: line,
+            borderWidth: 1,
             textStyle: { color: text },
+            extraCssText: 'border-radius:6px;box-shadow:0 8px 24px rgba(140,149,159,.2);',
         },
         legend: {
             type: 'scroll',

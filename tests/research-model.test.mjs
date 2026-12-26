@@ -586,6 +586,46 @@ test('HTTP v2 adapter maps objects, signatures, environment, headers and problem
     assert.equal(agent.name, 'Алиса');
 });
 
+test('HTTP v2 adapter uploads PDF as multipart and keeps extracted text', async () => {
+    const calls = [];
+    const pdfId = '33333333-3333-4333-8333-333333333333';
+    const pdfVersion = '77777777-7777-4777-8777-777777777777';
+    const materialRaw = rawObject({
+        key: { id: pdfId, versionId: pdfVersion }, type: 'material',
+        content: {
+            kind: 'document', title: 'Справка.pdf', mediaType: 'application/pdf',
+            text: 'Первая страница\n\nВторая страница', sha256: 'c'.repeat(64),
+        },
+    });
+    const request = async (url, init) => {
+        calls.push({ url, init });
+        if (url === '/api/v1/session') return Response.json({ agent: { id: 'did:cybercore:alice', name: 'Алиса' } });
+        if (url === '/api/v2/agents') return Response.json({ items: [] });
+        if (url === '/api/v2/materials/pdf' && init.method === 'POST') {
+            return Response.json(materialRaw, { status: 201 });
+        }
+        return Promise.reject(new Error('Unexpected request ' + init.method + ' ' + url));
+    };
+    const api = createHttpResearchApi(request);
+    const permissions = { view: true, use: true, derive: false, supplement: true };
+    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'Справка.pdf');
+    const uploaded = await api.uploadMaterial(file, { permissions });
+    assert.equal(uploaded.id, pdfId);
+    assert.equal(uploaded.version, pdfVersion);
+    assert.equal(uploaded.kind, 'document');
+    assert.equal(uploaded.mediaType, 'application/pdf');
+    assert.match(String(uploaded.sha256), /^c{64}$/);
+    const call = calls.find(item => item.url === '/api/v2/materials/pdf');
+    assert.ok(call.init.body instanceof FormData);
+    assert.equal(call.init.headers['Content-Type'], undefined);
+    assert.equal(call.init.body.get('file').name, 'Справка.pdf');
+    assert.deepEqual(JSON.parse(call.init.body.get('policy')), { permissions });
+    assert.ok(call.init.headers['Idempotency-Key']);
+    const content = await api.materialContent({ id: pdfId, version: pdfVersion });
+    assert.equal(content.mediaType, 'application/pdf');
+    assert.match(content.text, /Вторая страница/);
+});
+
 test('HTTP v2 adapter maps statements, freshness and acceptance requests', async () => {
     const calls = [];
     const researchId = '11111111-1111-4111-8111-111111111111';

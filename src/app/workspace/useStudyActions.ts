@@ -23,7 +23,7 @@ export function useStudyActions(options: {
         const id = study.id;
         try {
             if (cmd === 'Карта') { await router.push('/map/' + id); return; }
-            if (cmd === 'Утверждение' || cmd === 'Отчёт' || cmd === 'Экспорт') {
+            if (cmd === 'Результат' || cmd === 'Утверждение' || cmd === 'Отчёт' || cmd === 'Экспорт') {
                 if (study.latestSuccessfulRunId) await router.push('/result/' + id + '/' + study.latestSuccessfulRunId);
                 return;
             }

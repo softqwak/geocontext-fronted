@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join, extname } from 'node:path';
 import { mixHex, normalizeSettings, onColor, readSettings, settingsDefaults } from '../src/shared/settings.ts';
 import { shortDid, shortIdentifier } from '../src/shared/identity.ts';
+import { pickerGroups, pickerItems } from '../src/shared/search-picker.ts';
 
 const forbidden = /[\u00B7\u2022\u2023\u2026\u2027\u2039\u203A\u2012-\u2014\u00D7\u2190-\u21FF\u2212\u2219\u22C5\u22EE\u22EF\u25A0-\u25FF\u2600-\u26FF\u27F0-\u27FF\u2900-\u297F\u2B00-\u2BFF\u30FB\uFE19\uFF65]/g;
 
@@ -86,6 +87,20 @@ test('Agent name stays primary while DIDs are compact and copyable', async () =>
     const copy = await readFile(join(base, 'src/shared/CopyableId.vue'), 'utf8');
     assert.match(copy, /shortIdentifier\(props\.value\)/);
     assert.match(copy, /writeText\(props\.value\)/);
+});
+
+test('Search picker shows recent objects first and filters by query', () => {
+    const options = [
+        { value: 'study:old', label: 'Старое исследование', group: 'Исследования', date: '2026-12-01T10:00:00.000Z' },
+        { value: 'material:a', label: 'Свежий материал', group: 'Материалы', date: '2026-12-20T10:00:00.000Z', meta: 'Документ' },
+        { value: 'study:new', label: 'Новое исследование', group: 'Исследования', date: '2026-12-15T10:00:00.000Z' },
+    ];
+    const groups = pickerGroups(options, '');
+    assert.deepEqual(groups.map(group => group.label), ['Исследования', 'Материалы']);
+    assert.deepEqual(pickerItems(groups).map(item => item.value), ['study:new', 'study:old', 'material:a']);
+    assert.deepEqual(pickerItems(pickerGroups(options, 'свеж')).map(item => item.value), ['material:a']);
+    assert.deepEqual(pickerItems(pickerGroups(options, 'материалы')).map(item => item.value), ['material:a']);
+    assert.deepEqual(pickerGroups(options, 'нет такого'), []);
 });
 
 test('Theme colors are mixed and readable', () => {

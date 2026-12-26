@@ -157,7 +157,7 @@ function setPeriod(value: StatsPeriodKind) {
         </p>
 
         <div v-if="demoData" class="account-demo-note">
-            <strong>Демо-режим</strong>
+            <strong>Учебный режим</strong>
             <span>Показана синтетическая личная статистика текущего агента, она не смешивается с показателями узла.</span>
         </div>
 
@@ -206,9 +206,9 @@ function setPeriod(value: StatsPeriodKind) {
                     </p>
                 </article>
                 <article class="account-card">
-                    <h4>Отчёты</h4>
+                    <h4>Результаты</h4>
                     <strong>{{ formatCount(stats.reports.completed) }}</strong>
-                    <small>Готовые отчёты</small>
+                    <small>Готовые результаты</small>
                 </article>
                 <article class="account-card">
                     <h4>Запросы к LLM</h4>
@@ -241,9 +241,9 @@ function setPeriod(value: StatsPeriodKind) {
             <h3 id="account-charts-title">Активность и расходы по дням</h3>
             <div class="account-chart-grid">
                 <AccountChart title="Активность по дням"
-                    description="Исследования, файлы, отчёты и запуски в выбранном периоде."
+                    description="Исследования, файлы, результаты и запуски в выбранном периоде."
                     :categories="activityData.categories" :series="activityData.series"
-                    label="График активности по дням: исследования, файлы, отчёты, успешные и неуспешные запуски" />
+                    label="График активности по дням: исследования, файлы, результаты, успешные и неуспешные запуски" />
                 <AccountChart title="Расход токенов по дням"
                     description="Входные и выходные токены LLM и число запросов. Стоимость показана общей оценкой выше."
                     :categories="tokenData!.categories" :series="tokenData!.series"

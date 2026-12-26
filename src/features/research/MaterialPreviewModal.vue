@@ -5,9 +5,12 @@ import type { MaterialContent, MaterialVersion, ResearchApi } from '../../api/re
 import { indexStatusLabels, materialKindLabels } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
-import AuthorChip from './AuthorChip.vue';
+import { defineAsyncComponent } from 'vue';
+import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
+import CopyableId from '../../shared/CopyableId.vue';
 
+const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'));
 const props = defineProps<{ show: boolean; api: ResearchApi; material?: MaterialVersion | null }>();
 const emit = defineEmits<{ 'update:show': [value: boolean]; expired: [] }>();
 
@@ -66,21 +69,27 @@ function layerFor(material: MaterialVersion): MapLayer[] {
                 <span>{{ materialKindLabels[material.kind] }}</span>
                 <span>редакция {{ material.version }} из {{ material.latestVersion }}</span>
                 <span v-if="material.indexStatus" :class="'index-' + material.indexStatus">{{ indexStatusLabels[material.indexStatus] }}</span>
-                <AuthorChip :agent="material.author" :signature="material.signatures.at(-1)" compact />
+                <AgentChip :agent="material.author" :signature="material.signatures.at(-1)" compact />
                 <PolicyBadge :policy="material.policy" :rights="material.rights" :status="material.status" compact />
             </div>
             <div class="material-preview-meta">
-                <small v-if="material.etag">ETag: <code class="identifier">{{ material.etag }}</code></small>
-                <small v-if="material.previous">previous: {{ material.previous.id }}:{{ material.previous.version }}</small>
-                <small v-if="material.derivedFrom">derivedFrom: {{ material.derivedFrom.id }}:{{ material.derivedFrom.version }}</small>
+                <small v-if="material.etag">ETag <CopyableId :value="material.etag" label="ETag материала" compact /></small>
+                <small v-if="material.previous">Предыдущая редакция
+                    <CopyableId :value="material.previous.id + ':' + material.previous.version"
+                        label="Предыдущая редакция материала" compact /></small>
+                <small v-if="material.derivedFrom">Производный от
+                    <CopyableId :value="material.derivedFrom.id + ':' + material.derivedFrom.version"
+                        label="Исходный материал" compact /></small>
             </div>
             <p v-if="loading" role="status">Загрузка содержимого</p>
             <p v-else-if="error" role="alert">{{ error }} <button type="button" @click="load">Повторить</button></p>
             <template v-else-if="content">
                 <GeoMapView v-if="material.kind === 'geojson'" :layers="layerFor(material)" mode="full"
                     :empty-text="'В слое нет геометрии.'" />
-                <pre v-else class="original material-preview-text">{{ content.text || 'Текст материала пуст.' }}</pre>
-                <small v-if="material.sha256">SHA-256: <code class="identifier">{{ material.sha256 }}</code></small>
+                <PdfViewer v-else-if="content.mediaType === 'application/pdf'" :key="material.id + ':' + material.version"
+                        :url="'/api/v2/materials/' + encodeURIComponent(material.id) + '/' + encodeURIComponent(material.version) + '/pdf'" />
+                    <pre v-else class="original material-preview-text">{{ content.text || 'Текст материала пуст.' }}</pre>
+                <small v-if="material.sha256">SHA-256 <CopyableId :value="material.sha256" label="SHA-256 материала" compact /></small>
             </template>
         </div>
     </n-modal>

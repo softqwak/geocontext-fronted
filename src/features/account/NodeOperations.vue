@@ -279,7 +279,7 @@ onUnmounted(() => {
             <h2>Операции узла</h2>
             <n-button size="small" :loading="anyBusy" :disabled="anyBusy" @click="refresh">Обновить</n-button>
         </div>
-        <small v-if="demoMode">Демонстрационные операции: ход выполнения имитируется учебным адаптером.</small>
+        <small v-if="demoMode">Учебные операции: ход выполнения имитируется учебным адаптером.</small>
         <small v-if="!capabilities.manageNode">Просмотр доступен всем авторизованным агентам. Запуск операций доступен только владельцу установки.</small>
 
         <n-alert v-if="actionError" type="error">{{ actionError }}</n-alert>
@@ -391,14 +391,16 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.ops { padding: 8px; }
-.ops-section { border-top: 1px solid var(--line); padding-top: 8px; }
+.ops { padding: 0; display: grid; gap: 16px; align-content: start; }
+.ops-section { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 8px; }
 .ops-section h3 { font-size: 1em; margin: 0; }
 .ops-item {
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 7px;
+    padding: 12px 16px;
     background: var(--panel);
+    display: grid;
+    gap: 8px;
 }
 .ops-item.ops-destructive { border-color: var(--danger-border); }
 .ops-item-head {
@@ -417,8 +419,9 @@ onUnmounted(() => {
 .ops-progress { width: 100%; accent-color: var(--primary); }
 .ops-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .ops-notice {
-    color: var(--primary);
-    background: var(--primary-soft);
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line);
     padding: 4px 8px;
     border-radius: var(--radius);
 }

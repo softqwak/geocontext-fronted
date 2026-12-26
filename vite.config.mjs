@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
@@ -10,6 +10,19 @@ const fixtures = new Map([
 export default defineConfig(({ command, mode }) => ({
     plugins: [
         vue(),
+        {
+            name: 'local-pdf-assets',
+            async generateBundle() {
+                const root = new URL('./node_modules/pdfjs-dist/', import.meta.url);
+                for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+                    for (const file of await readdir(new URL(dir + '/', root))) {
+                        this.emitFile({ type: 'asset', fileName: 'pdfjs/' + dir + '/' + file,
+                            source: await readFile(new URL(dir + '/' + file, root)) });
+                    }
+                }
+                this.emitFile({ type: 'asset', fileName: 'pdfjs/LICENSE', source: await readFile(new URL('LICENSE', root)) });
+            },
+        },
         {
             name: 'local-demo-data',
             configureServer(server) {

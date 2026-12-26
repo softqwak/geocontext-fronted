@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, isRouteUnavailable } from '../../api/api.ts';
 import {
@@ -18,7 +18,8 @@ import QuestionCard from './QuestionCard.vue';
 import MaterialPalette from './MaterialPalette.vue';
 import RightPulse from './RightPulse.vue';
 import RunsTab from './RunsTab.vue';
-import AuthorChip from './AuthorChip.vue';
+import AgentChip from '../../shared/AgentChip.vue';
+import ConfirmDialog from '../../shared/ConfirmDialog.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import MaterialLine from './MaterialLine.vue';
 import ResearchMapPanel from './ResearchMapPanel.vue';
@@ -28,6 +29,7 @@ import { useEditorQuestions } from './useEditorQuestions.ts';
 import { useEditorRuns } from './useEditorRuns.ts';
 
 const router = useRouter();
+const route = useRoute();
 const props = defineProps<{
     api: ResearchApi;
     demo: boolean;
@@ -51,6 +53,11 @@ const agent = ref<AgentRef>();
 const selectedQuestionId = ref<string>();
 const collapsed = ref<Record<string, boolean>>({});
 type EditorTab = 'questions' | 'materials' | 'launch' | 'map' | 'runs';
+const editorTabs: EditorTab[] = ['questions', 'materials', 'launch', 'map', 'runs'];
+function tabFromQuery(): EditorTab | undefined {
+    const value = route.query.tab;
+    return typeof value === 'string' && editorTabs.includes(value as EditorTab) ? value as EditorTab : undefined;
+}
 const tab = ref<EditorTab>('questions');
 function openTab(next: EditorTab) {
     tab.value = next;
@@ -154,10 +161,17 @@ const status = computed(() => {
     return 'Сохранено, версия ' + versionLabel(study.value.version);
 });
 const titleEditable = computed(() => !!study.value && studyEditable(study.value));
+const selectedQuestion = computed(() => study.value?.questions.find(question => question.id === selectedQuestionId.value));
 const selectedQuestionNumber = computed(() => {
     const index = study.value?.questions.findIndex(question => question.id === selectedQuestionId.value) ?? -1;
     return index >= 0 ? index + 1 : undefined;
 });
+function removePaletteMaterial(material: MaterialVersion) {
+    if (selectedQuestion.value) removeMaterial(selectedQuestion.value, material);
+}
+function removePaletteStatement(statement: Statement) {
+    if (selectedQuestion.value) removeStatementContext(selectedQuestion.value, statementContextOf(statement));
+}
 const materialsCount = computed(() => study.value?.questions.reduce((sum, question) => sum + question.materials.length, 0) ?? 0);
 const allCollapsed = computed(() => !!study.value && study.value.questions.length > 0
     && study.value.questions.every(question => collapsed.value[question.id]));
@@ -210,6 +224,22 @@ function applySnapshot(snapshot: StudySnapshot) {
     }
 }
 
+async function achievedView(id: string) {
+    try {
+        const statements = await props.api.statements();
+        const statement = statements
+            .filter(item => item.results.some(source => source.research.id === id))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        if (statement) {
+            return { name: 'statement', params: { id: statement.id, version: statement.version } };
+        }
+    } catch { /* без доступа к утверждениям остаётся следующий уровень */ }
+    const run = history.value.find(item => item.state === 'succeeded' && item.id === study.value?.latestSuccessfulRunId)
+        ?? history.value.find(item => item.state === 'succeeded');
+    if (run) return { name: 'result', params: { id, run: run.id + ':' + run.version } };
+    return undefined;
+}
+
 async function load(showRefresh = true) {
     const seq = ++loadNumber;
     disposeRuns();
@@ -219,16 +249,27 @@ async function load(showRefresh = true) {
     activeRun.value = undefined;
     hoverHighlight.value = null;
     pinnedMaterialKeys.value = [];
+    const requestedTab = tabFromQuery();
     try {
         if (!props.id) throw new ApiError(404, 'not_found');
         const [saved, me] = await Promise.all([props.api.get(String(props.id)), props.api.currentAgent()]);
         if (seq !== loadNumber || disposed) return;
         applyDraftSnapshot(saved);
         agent.value = me;
-        collapsed.value = Object.fromEntries(saved.data.questions.map(question => [question.id, true]));
+        collapsed.value = {};
         selectedQuestionId.value = study.value?.questions[0]?.id;
+        if (requestedTab) tab.value = requestedTab;
+        else if (props.run) tab.value = 'runs';
         await loadRuns(seq);
         if (seq !== loadNumber || disposed) return;
+        if (!requestedTab && !props.run) {
+            const target = await achievedView(saved.data.id);
+            if (seq !== loadNumber || disposed) return;
+            if (target) {
+                await router.replace(target);
+                return;
+            }
+        }
         if (showRefresh) emit('refresh');
     } catch (error) {
         if (seq !== loadNumber || disposed) return;
@@ -344,7 +385,9 @@ const headerMenu = computed(() => {
         { id: 'archive', label: current.archived ? 'Восстановить из архива' : 'Архивировать', disabled: !!archiveReason, reason: archiveReason },
     ];
 });
-async function headerAction(action: string) {
+const headerConfirm = ref<{ action: string; title: string; message: string; confirmLabel: string; danger: boolean } | null>(null);
+
+function headerAction(action: string) {
     if (!study.value || actionBusy.value) return;
     const item = headerMenu.value.find(entry => entry.id === action);
     if (item?.disabled) {
@@ -359,6 +402,44 @@ async function headerAction(action: string) {
         showNotice('Сначала устраните ошибку сохранения.', true);
         return;
     }
+    const title = study.value.title || 'Без названия';
+    if (action === 'template') {
+        headerConfirm.value = {
+            action,
+            title: 'Сохранить как шаблон?',
+            message: 'Исследование «' + title + '» будет сохранено как шаблон для новых работ.',
+            confirmLabel: 'Да, сохранить шаблон',
+            danger: false,
+        };
+    } else if (action === 'duplicate') {
+        headerConfirm.value = {
+            action,
+            title: 'Дублировать исследование?',
+            message: 'Будет создана копия исследования «' + title + '» с текущим вопросом и материалами.',
+            confirmLabel: 'Да, дублировать',
+            danger: false,
+        };
+    } else if (action === 'archive') {
+        const restore = !!study.value.archived;
+        headerConfirm.value = {
+            action,
+            title: restore ? 'Восстановить из архива?' : 'Архивировать исследование?',
+            message: 'Исследование «' + title + '» ' + (restore ? 'вернётся в список активных.' : 'будет перенесено в архив.'),
+            confirmLabel: restore ? 'Да, восстановить' : 'Да, архивировать',
+            danger: !restore,
+        };
+    }
+}
+
+async function confirmHeaderAction() {
+    const pending = headerConfirm.value;
+    if (!pending) return;
+    headerConfirm.value = null;
+    await executeHeaderAction(pending.action);
+}
+
+async function executeHeaderAction(action: string) {
+    if (!study.value || actionBusy.value) return;
     actionBusy.value = true;
     try {
         if (!study.value) return;
@@ -477,7 +558,7 @@ onUnmounted(() => {
             <header class="research-header">
                 <div class="research-header__card">
                     <div class="research-header__top">
-                        <router-link to="/" class="back-link">
+                        <router-link to="/research" class="back-link">
                             <Icon name="chevron-left" :size="14" />Все исследования
                         </router-link>
                         <span class="save-state" role="status" :class="{
@@ -494,12 +575,12 @@ onUnmounted(() => {
                                 <span class="draft-author">Будет подписан: {{ agent?.name ?? study.owner.name }}</span>
                             </template>
                             <template v-else>
-                                <AuthorChip v-for="item in study.authors" :key="item.did" :agent="agentOf(item)"
+                                <AgentChip v-for="item in study.authors" :key="item.did" :agent="agentOf(item)"
                                     :role="item.role"
                                     :signature="[...study.signatures].reverse().find(s => s.signerDid === item.did)"
                                     compact />
                             </template>
-                            <AuthorChip v-if="study.editorDid && !study.authors.some(a => a.did === study!.editorDid)"
+                            <AgentChip v-if="study.editorDid && !study.authors.some(a => a.did === study!.editorDid)"
                                 :agent="agentOf({ did: study.editorDid || '' })" role="editor" prefix="Редактор версии" compact
                                 :signature="[...study.signatures].reverse().find(s => s.signerDid === study!.editorDid)" />
                             <PolicyBadge :policy="study.policy" :rights="study.rights" :status="study.status"
@@ -517,21 +598,23 @@ onUnmounted(() => {
                             <div class="research-header__actions">
                                 <button type="button" class="small-btn small-btn--primary"
                                     :disabled="!dirty || saving" @click="saveNow">
-                                    {{ saving ? 'Сохранение...' : 'Сохранить' }}
+                                    <Icon name="save" :size="14" />{{ saving ? 'Сохранение...' : 'Сохранить' }}
                                 </button>
-                                <button type="button" class="small-btn"
-                                    :disabled="!dirty || saving" @click="discardChanges">
-                                    Отменить изменения
+                                <button v-if="dirty" type="button" class="small-btn"
+                                    :disabled="saving" aria-label="Отменить изменения" title="Отменить изменения"
+                                    @click="discardChanges">
+                                    Отменить
                                 </button>
-                                <router-link v-if="props.id" class="small-btn"
-                                    :to="{ name: 'properties', query: { study: String(props.id) } }">
-                                    <Icon name="info" :size="14" />Свойства
+                                <router-link v-if="props.id" class="small-btn research-icon-btn"
+                                    :to="{ name: 'properties', query: { study: String(props.id) } }"
+                                    aria-label="Свойства исследования" title="Свойства исследования">
+                                    <Icon name="info" :size="15" />
                                 </router-link>
                                 <n-popover trigger="click" placement="bottom-end" :show-arrow="false" raw>
                                     <template #trigger>
-                                        <button type="button" class="small-btn" :disabled="actionBusy"
+                                        <button type="button" class="small-btn research-icon-btn" :disabled="actionBusy"
                                             aria-label="Действия исследования" title="Действия исследования">
-                                            <Icon name="ellipsis" :size="15" />Действия
+                                            <Icon name="ellipsis" :size="16" />
                                         </button>
                                     </template>
                                     <div class="question-menu" role="menu" aria-label="Действия исследования">
@@ -554,17 +637,27 @@ onUnmounted(() => {
                         </n-alert>
                     </template>
                 </div>
-                <nav v-if="study" class="research-tabs" role="tablist" aria-label="Разделы исследования">
+                <nav v-if="study" class="research-tabs tabs-nav" role="tablist" aria-label="Разделы исследования">
                     <button type="button" role="tab" :aria-selected="tab === 'questions'"
-                        @click="openTab('questions')">Вопросы <span class="count">{{ study.questions.length }}</span></button>
-                    <button type="button" role="tab" :aria-selected="tab === 'materials'"
-                        @click="openTab('materials')">Материалы <span class="count">{{ materialsCount }}</span></button>
-                    <button type="button" role="tab" :aria-selected="tab === 'launch'"
-                        @click="openTab('launch')">Запуск</button>
+                        @click="openTab('questions')">
+                        <Icon name="research" :size="14" />Вопросы <span class="count">{{ study.questions.length }}</span>
+                    </button>
                     <button type="button" role="tab" :aria-selected="tab === 'map'"
-                        @click="openTab('map')">Карта <span class="count">{{ mapLayers.length }}</span></button>
+                        @click="openTab('map')">
+                        <Icon name="map" :size="14" />Карта <span class="count">{{ mapLayers.length }}</span>
+                    </button>
+                    <button type="button" role="tab" :aria-selected="tab === 'materials'"
+                        @click="openTab('materials')">
+                        <Icon name="paperclip" :size="14" />Материалы <span class="count">{{ materialsCount }}</span>
+                    </button>
+                    <button type="button" role="tab" :aria-selected="tab === 'launch'"
+                        @click="openTab('launch')">
+                        <Icon name="play" :size="14" />Запуск
+                    </button>
                     <button type="button" role="tab" :aria-selected="tab === 'runs'"
-                        @click="openTab('runs'); loadRuns()">Запуски <span class="count">{{ history.length }}</span></button>
+                        @click="openTab('runs'); loadRuns()">
+                        <Icon name="history" :size="14" />История <span class="count">{{ history.length }}</span>
+                    </button>
                 </nav>
             </header>
 
@@ -577,7 +670,7 @@ onUnmounted(() => {
                 <p>{{ loadError }}</p>
                 <div class="actions">
                     <button type="button" class="small-btn" @click="load()">Повторить</button>
-                    <router-link to="/" class="small-btn">Все исследования</router-link>
+                    <router-link to="/research" class="small-btn">Все исследования</router-link>
                 </div>
             </div>
             <template v-else-if="study">
@@ -598,10 +691,8 @@ onUnmounted(() => {
                                     <span class="readiness-summary">{{ readySummary(study) }}</span>
                                 </div>
                                 <div class="actions">
-                                    <button type="button" class="small-btn" @click="openTab('materials')">
-                                        <Icon name="paperclip" :size="14" />Материалы
-                                    </button>
                                     <button type="button" class="small-btn" @click="toggleAllCollapsed">
+                                        <Icon :name="allCollapsed ? 'chevron-down' : 'chevron-up'" :size="14" />
                                         {{ allCollapsed ? 'Развернуть все' : 'Свернуть все' }}
                                     </button>
                                 </div>
@@ -693,10 +784,14 @@ onUnmounted(() => {
                         <MaterialPalette class="palette-page" :api="api" :demo="demo"
                             :selected-question-id="selectedQuestionId"
                             :selected-question-number="selectedQuestionNumber"
+                            :selected-materials="selectedQuestion?.materials ?? []"
+                            :selected-statements="selectedQuestion?.statements ?? []"
                             @close="openTab('questions')"
                             @add-material="onPaletteAddMaterial"
+                            @remove-material="removePaletteMaterial"
                             @add-question="onPaletteAddQuestion"
                             @add-statement="onPaletteAddStatement"
+                            @remove-statement="removePaletteStatement"
                             @highlight="onPaletteHighlight" />
                     </div>
                 </template>
@@ -746,6 +841,11 @@ onUnmounted(() => {
                 </div>
             </div>
         </n-modal>
+
+        <ConfirmDialog :show="!!headerConfirm" :title="headerConfirm?.title ?? 'Подтвердить действие'"
+            :message="headerConfirm?.message" :confirm-label="headerConfirm?.confirmLabel"
+            :danger="!!headerConfirm?.danger" :busy="actionBusy"
+            @update:show="value => { if (!value) headerConfirm = null; }" @confirm="confirmHeaderAction" />
 
         <n-modal :show="!!deleteTarget" preset="card" title="Удалить вопрос?" style="width:min(480px,95vw)"
             @update:show="value => { if (!value) deleteTarget = undefined; }">

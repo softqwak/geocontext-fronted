@@ -40,10 +40,10 @@ export function createTransport(
             mode: 'same-origin',
             redirect: 'error',
             cache: 'no-store',
-            body: body === undefined ? undefined : JSON.stringify(body),
+            body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
             headers: {
                 Accept: 'application/json, application/problem+json',
-                ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+                ...(body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
                 ...headers,
             },
         });

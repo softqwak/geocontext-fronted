@@ -25,7 +25,6 @@ const showDemoExample = computed(() => demoExampleAllowed(props.demo, status.val
                 <p v-if="status" class="node-sub">Проверка: {{ dateLabel(status.checkedAt) }}, {{ ageText }}</p>
             </div>
             <div class="node-head-actions">
-                <span v-if="synthetic" class="node-demo" title="Демонстрационные данные">Демо</span>
                 <button v-if="capabilities.viewNode && status" type="button" class="node-btn"
                     :disabled="refreshing" @click="refresh">
                     {{ refreshing ? 'Обновляем...' : 'Обновить' }}
@@ -63,7 +62,7 @@ const showDemoExample = computed(() => demoExampleAllowed(props.demo, status.val
                 </div>
 
                 <p v-if="synthetic" class="node-muted">
-                    Демонстрационный режим: доступность раздела копий приходит из синтетического ответа узла.
+                    Учебный режим: доступность раздела копий приходит из синтетического ответа узла.
                 </p>
 
                 <section class="node-section" aria-labelledby="node-copies-title">
@@ -92,11 +91,11 @@ const showDemoExample = computed(() => demoExampleAllowed(props.demo, status.val
 
                 <aside v-if="showDemoExample" class="node-demo-example" aria-label="Демонстрационный пример">
                     <div class="node-section-head">
-                        <h3>Демо-пример оформления</h3>
+                        <h3>Учебный пример оформления</h3>
                         <span class="node-demo">Пример, не данные узла</span>
                     </div>
                     <p>
-                        В демо-режиме показан только поясняющий пример будущих полей. Он не является состоянием копий
+                        В учебном режиме показан только поясняющий пример будущих полей. Он не является состоянием копий
                         и не содержит вымышленных значений.
                     </p>
                     <ul class="node-example-list">
@@ -113,18 +112,18 @@ const showDemoExample = computed(() => demoExampleAllowed(props.demo, status.val
 </template>
 
 <style scoped>
-.node-page { display: grid; gap: 10px; padding: 8px; align-content: start; }
+.node-page { display: grid; gap: 12px; padding: 0; align-content: start; }
 .node-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.node-head h2 { margin: 0; }
+.node-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .node-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .node-sub, .node-muted { color: var(--muted); font-size: .92em; }
 .node-demo { color: var(--warning-text); background: var(--warning-bg); padding: 1px 7px; border-radius: 999px; font-size: .86em; font-weight: 600; }
-.node-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: var(--radius); padding: 3px 9px; min-height: 26px; font: inherit; cursor: pointer; }
-.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--primary); }
+.node-btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 0 12px; height: var(--btn-height, 32px); min-height: var(--btn-height, 32px); font-family: inherit; font-size: .92em; line-height: 1; font-weight: 500; cursor: pointer; box-shadow: var(--shadow-sm); }
+.node-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .node-btn:disabled { opacity: .55; cursor: default; }
-.node-section, .node-demo-example { display: grid; gap: 6px; padding: 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.node-section, .node-demo-example { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .node-demo-example { border-style: dashed; background: var(--surface); }
-.node-section h3, .node-demo-example h3 { margin: 0; font-size: 1em; }
+.node-section h3, .node-demo-example h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .node-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .node-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .node-notice.error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
@@ -132,7 +131,7 @@ const showDemoExample = computed(() => demoExampleAllowed(props.demo, status.val
 .node-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: .82em; font-weight: 600; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .node-badge.state-degraded { color: var(--warning-text); background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-text) 25%, transparent); }
 .node-badge.state-down { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
-.node-code { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .92em; overflow-wrap: anywhere; }
+.node-code { font-family: var(--mono-family); font-size: .92em; overflow-wrap: anywhere; }
 .node-example-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .node-example-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 5px 7px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--panel); }
 .node-example-list li span:first-child { font-weight: 600; }

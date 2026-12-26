@@ -135,7 +135,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
                 style="width: 100%; accent-color: var(--green)" />
             <n-alert v-if="current.state === 'failed'" type="error">
                 {{ current.failure?.code === 'conflict' ? 'Версия изменилась в другой вкладке.' : 'Запуск завершился с ошибкой.' }}
-                {{ report ? 'Предыдущий отчёт доступен ниже.' : '' }}
+                {{ report ? 'Предыдущий результат доступен ниже.' : '' }}
             </n-alert>
             <n-button v-if="waiting" @click="dialog = true">Выбрать источники</n-button>
             <n-modal v-model:show="dialog" preset="card" title="Выбор источников" style="width:min(720px,94vw)">
@@ -161,15 +161,15 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); });
             <span>{{ dateLabel(r.createdAt) }}</span>
             <span>{{ states[r.state] }}</span>
             <n-button v-if="r.state === 'succeeded'" size="small" secondary @click="show(r.id)">
-                {{ report?.runId === r.id ? 'К отчёту' : 'Открыть отчёт' }}
+                {{ report?.runId === r.id ? 'К результату' : 'Открыть результат' }}
             </n-button>
         </div>
     </section>
     <section :id="'report-' + uid" class="panel stack">
-        <h2>Отчёт</h2>
-        <n-alert v-if="reportError" type="error">Отчёт недоступен. Повторите выбор в истории.</n-alert>
+        <h2>Результат запуска</h2>
+        <n-alert v-if="reportError" type="error">Результат недоступен. Повторите выбор в истории.</n-alert>
         <template v-if="report">
-            <n-button @click="emit('report', report.runId)">Отчёт в отдельной вкладке</n-button>
+            <n-button @click="emit('report', report.runId)">Результат в отдельной вкладке</n-button>
             <small>Запуск № {{ history.length - history.findIndex(r => r.id === report?.runId) }}</small>
             <SchemaReport :key="report.runId" :report="report" :api="api" />
         </template>

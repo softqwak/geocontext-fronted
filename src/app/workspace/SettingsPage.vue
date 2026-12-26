@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { NButton } from 'naive-ui';
 import Icon from '../../shared/Icon.vue';
+import PageHeader from '../../shared/PageHeader.vue';
 import {
     colorPresets, resetSettings, settings, sortOptions,
     type ListView, type ThemeMode,
@@ -37,16 +38,14 @@ function reset() {
 <template>
     <div class="settings-page">
         <div class="settings-page__inner">
-            <header class="settings-page__header">
-                <div>
-                    <span class="settings-page__eyebrow">Оформление и рабочее место</span>
-                    <h1>Настройки</h1>
-                    <p>Выберите тему, цвет и удобный размер интерфейса. Изменения применяются сразу и сохраняются автоматически.</p>
-                </div>
-                <router-link to="/" class="small-btn">
-                    <Icon name="chevron-left" :size="13" />К исследованиям
-                </router-link>
-            </header>
+            <PageHeader class="settings-page__header" eyebrow="Оформление и рабочее место" title="Настройки"
+                description="Выберите тему, цвет и удобный размер интерфейса. Изменения применяются сразу и сохраняются автоматически.">
+                <template #actions>
+                    <router-link to="/research" class="small-btn">
+                        <Icon name="chevron-left" :size="13" />К исследованиям
+                    </router-link>
+                </template>
+            </PageHeader>
 
             <div class="settings-layout">
                 <div class="settings-main">
@@ -80,7 +79,7 @@ function reset() {
                         <div class="settings-field">
                             <div class="settings-field__label">
                                 <strong>Основной цвет</strong>
-                                <small>Кнопки, ссылки и активные элементы</small>
+                                <small>Ссылки, фокус и выделение</small>
                             </div>
                             <div class="accent-options">
                                 <div class="swatches" role="group" aria-label="Основной цвет">
@@ -178,7 +177,7 @@ function reset() {
                         <div class="preview-window__bar">
                             <span class="preview-window__logo"><Icon name="layers" :size="14" /></span>
                             <span class="preview-window__brand">Геоконтекст</span>
-                            <span class="preview-window__pill">Демо</span>
+
                         </div>
                         <div class="preview-window__body">
                             <strong>Исследования</strong>
