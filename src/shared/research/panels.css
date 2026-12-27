@@ -90,9 +90,7 @@
     width: var(--btn-height, 32px); min-width: var(--btn-height, 32px);
     padding: 0; justify-content: center; flex: none;
 }
-.palette-index-icon { flex: none; }
-.palette-index-icon--indexed { color: var(--success); }
-.palette-index-icon--muted { color: var(--muted); }
+.palette-index-icon { flex: none; color: var(--muted); }
 .palette-remove-btn {
     background: var(--surface-2); border-color: var(--line); color: var(--muted); box-shadow: none;
 }

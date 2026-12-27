@@ -34,18 +34,19 @@ test('Demo uses only fixture URLs, never sends credentials, and clears its sessi
     assert.equal(storage.size, 0);
 });
 
-test('Login loads configured real agents from the backend', async () => {
+test('Agent avatar endpoint returns safe data URLs or null', async () => {
     const calls = [];
-    const real = createHttpApi(async (url, options) => {
+    const avatar = 'data:image/jpeg;base64,QUJD';
+    const real = createHttpApi(async url => {
         calls.push(url);
-        assert.equal(options.method, 'GET');
-        assert.equal(options.credentials, 'same-origin');
-        return Response.json({ items: [{ name: 'Север', url: 'https://agent1.localhost' }] });
+        return Response.json({ avatar });
     });
-    assert.deepEqual(await real.loginAgents(), [{ name: 'Север', url: 'https://agent1.localhost' }]);
-    assert.deepEqual(calls, ['/api/v1/session/agents']);
-    const invalid = createHttpApi(async () => Response.json({ items: [{ name: 'Тест', url: 'http://insecure' }] }));
-    await assert.rejects(() => invalid.loginAgents(), { status: 502, code: 'unsupported_response' });
+    assert.equal(await real.agentAvatar(), avatar);
+    assert.deepEqual(calls, ['/api/v1/session/avatar']);
+    const empty = createHttpApi(async () => Response.json({ avatar: null }));
+    assert.equal(await empty.agentAvatar(), null);
+    const unsafe = createHttpApi(async () => Response.json({ avatar: 'data:image/svg+xml;base64,PHN2Zz4=' }));
+    await assert.rejects(() => unsafe.agentAvatar(), { status: 502, code: 'unsupported_response' });
 });
 
 test('Agent link accepts only an HTTPS origin and normalizes it', () => {

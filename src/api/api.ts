@@ -1,17 +1,17 @@
 import {
     isStatus, isResearch, isRun, isMaterial, isHit, isForm, isRecord, isReport, isSession,
     isPersonalStats, isNodeStatus, isRagConfig, isRagUpdateResult, isLlmKeyStatus, isOperationCatalog,
-    isOperation, isLoginAgentList, isAgentDirectory,
+    isOperation, isAgentAvatarResponse, isAgentDirectory,
 } from './contract.ts';
 import type {
     Content, Snapshot, Research, Hit, Mode, Material, RunSummary, Run, VersionRef, FormDefinition, ReportDefinition,
-    Session, LoginAgent, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate, RagUpdateResult, LlmKeyInput,
-    LlmKeyStatus, OperationDefinition, Operation, AgentDirectory,
+    Session, StatsPeriodKind, PersonalStats, NodeStatus, RagConfig, RagUpdate,
+    RagUpdateResult, LlmKeyInput, LlmKeyStatus, OperationDefinition, Operation, AgentDirectory,
 } from './contract.ts';
 
 export interface GeoContextApi {
     session(): Promise<Session | null>;
-    loginAgents(): Promise<LoginAgent[]>;
+    agentAvatar(): Promise<string | null>;
     signIn(agentUrl?: string): Promise<Session | void>;
     signOut(): Promise<void>;
     form(key?: VersionRef): Promise<FormDefinition>;
@@ -94,6 +94,8 @@ export async function readJson<T>(response: Response, accepts: (value: unknown) 
             isRecord(problem) && typeof problem.code === 'string' ? problem.code : 'http_error',
             isRecord(problem) && typeof problem.correlationId === 'string' ? problem.correlationId : undefined,
             problemFieldErrors(problem),
+            isRecord(problem) && typeof problem.detail === 'string' && problem.detail.trim()
+                ? problem.detail.trim() : undefined,
         );
     }
 
@@ -192,8 +194,8 @@ export function createHttpApi(request: typeof fetch = globalThis.fetch.bind(glob
             const response = await send('/session');
             return response.status === 401 ? null : readJson(response, isSession);
         },
-        async loginAgents() {
-            return (await readJson(await send('/session/agents'), isLoginAgentList)).items;
+        async agentAvatar() {
+            return (await readJson(await send('/session/avatar'), isAgentAvatarResponse)).avatar;
         },
         async signIn(agentUrl?: string) {
             if (!agentUrl) throw new ApiError(422, 'invalid_agent');

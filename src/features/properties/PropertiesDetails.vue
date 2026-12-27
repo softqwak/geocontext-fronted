@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import type { GeoContextApi } from '../../api/api.ts';
-import { dateLabel, indexLabels, type Material, type VersionRef } from '../../api/contract.ts';
+import { dateLabel, type Material, type VersionRef } from '../../api/contract.ts';
 import { agentOf, materialKindLabels, rightLabels, type ResearchStudy, type Statement } from '../../api/research-model.ts';
 import CopyableId from '../../shared/CopyableId.vue';
 import AgentChip from '../../shared/AgentChip.vue';
@@ -75,7 +75,6 @@ watch(() => [props.item, props.source] as const, async ([, source], _, cleanup) 
                     <dt>Имя</dt><dd>{{ selectedMaterial.name }}</dd>
                     <dt>Тип</dt><dd>{{ selectedMaterial.kind === 'geojson' ? 'GeoJSON' : 'Документ' }}</dd>
                     <dt>MIME</dt><dd>{{ selectedMaterial.mediaType }}</dd>
-                    <dt>Статус индексации</dt><dd>{{ indexLabels[selectedMaterial.indexStatus] }}</dd>
                     <dt>Создан</dt><dd>{{ dateLabel(selectedMaterial.createdAt) }}</dd>
                     <dt>Создан (ISO)</dt><dd><CopyableId :value="selectedMaterial.createdAt" label="Время создания материала" compact /></dd>
                     <dt>В исследованиях</dt><dd>{{ usingStudies.length }}</dd>

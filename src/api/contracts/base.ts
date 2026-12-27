@@ -17,7 +17,10 @@ export type Session = {
     demo?: boolean;
 };
 
-export type LoginAgent = { name: string; url: string };
+export type LoginAgent = { name: string; url: string; avatar?: string | null };
+
+export type AgentAvatarResponse = { avatar: string | null };
+export type LoginAgentAvatar = { url: string; avatar: string | null };
 
 export type TrustedAgent = {
     name: string;
@@ -176,9 +179,21 @@ export function isSession(value: unknown): value is Session {
         && (value.demo === undefined || typeof value.demo === 'boolean')
         && !hasSecretField(value);
 }
+const agentAvatarPattern = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/;
+const maxAgentAvatarLength = 512 * 1024;
+
+export function isAgentAvatar(value: unknown): value is string {
+    return typeof value === 'string' && value.length <= maxAgentAvatarLength && agentAvatarPattern.test(value);
+}
+
+export function isAgentAvatarResponse(value: unknown): value is AgentAvatarResponse {
+    return isRecord(value) && (value.avatar === null || isAgentAvatar(value.avatar)) && !hasSecretField(value);
+}
+
 export function isLoginAgent(value: unknown): value is LoginAgent {
     if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim()
         || typeof value.url !== 'string' || hasSecretField(value)) return false;
+    if (value.avatar !== undefined && value.avatar !== null && !isAgentAvatar(value.avatar)) return false;
     try {
         const url = new URL(value.url);
         return url.protocol === 'https:' && url.username === '' && url.password === ''
@@ -190,6 +205,12 @@ export function isLoginAgent(value: unknown): value is LoginAgent {
 
 export function isLoginAgentList(value: unknown): value is { items: LoginAgent[] } {
     return isRecord(value) && Array.isArray(value.items) && value.items.every(isLoginAgent);
+}
+
+export function isLoginAgentAvatarList(value: unknown): value is { items: LoginAgentAvatar[] } {
+    return isRecord(value) && Array.isArray(value.items) && value.items.every(item =>
+        isRecord(item) && typeof item.url === 'string' && validAgentUrl(item.url)
+        && (item.avatar === null || isAgentAvatar(item.avatar)) && !hasSecretField(item));
 }
 export type Content = {
     title: string;

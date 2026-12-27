@@ -2,9 +2,10 @@ import { onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../../api/api.ts';
 import type { GeoContextApi } from '../../api/api.ts';
-import type { LoginAgent, Session } from '../../api/contract.ts';
+import type { Session } from '../../api/contract.ts';
 import {
-    agentUrlError, normalizeAgentUrl, readRememberedAgentUrl, rememberAgentUrl, stateFromAssertion,
+    agentUrlError, clearPendingAgentUrl, forgetAgent, normalizeAgentUrl, readPendingAgentUrl,
+    readRememberedAgents, rememberAgent, rememberPendingAgentUrl, stateFromAssertion, type RememberedAgent,
 } from './agent-url.ts';
 
 export function useSession(props: { api: GeoContextApi; demo: boolean }) {
@@ -12,13 +13,14 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
     const router = useRouter();
     const session = shallowRef<Session | null>(null);
     const loadingSession = ref(true);
-    const agents = ref<LoginAgent[]>([]);
+    const agents = ref<RememberedAgent[]>([]);
+    const agentAvatar = ref<string | null>(null);
     const sessionError = ref('');
     const actionError = ref('');
-    const agentUrl = ref('');
-    const agentError = ref('');
     const busy = ref(false);
     let expiry: ReturnType<typeof setTimeout> | undefined;
+    let avatarRequest = 0;
+    let currentAgentUrl: string | undefined;
 
     function message(error: unknown) {
         if (error instanceof ApiError && error.code === 'unsupported_response') {
@@ -36,6 +38,7 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
             if (error.status >= 500 || error.code === 'unsupported_response') {
                 return 'API узла недоступен. Повторите попытку позже.';
             }
+            if (error.detail) return error.detail;
             return 'Не удалось начать вход. Повторите попытку.';
         }
         return 'API узла недоступен. Проверьте соединение и повторите попытку.';
@@ -50,15 +53,52 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
         return 'API узла недоступен или не принял подтверждение. Повторите вход через Cybercore.';
     }
 
+    function refreshAgents() {
+        agents.value = props.demo ? [] : readRememberedAgents();
+    }
 
+    function adoptPendingAgent(current: Session | null) {
+        if (!current || props.demo) {
+            currentAgentUrl = undefined;
+            return;
+        }
+        const pending = readPendingAgentUrl();
+        if (!pending) return;
+        currentAgentUrl = pending;
+        clearPendingAgentUrl();
+        rememberAgent({ url: pending, name: current.agent?.name });
+        refreshAgents();
+    }
+
+    async function loadAgentAvatar(current: Session | null) {
+        const request = ++avatarRequest;
+        agentAvatar.value = null;
+        if (!current || props.demo) return;
+        try {
+            const avatar = await props.api.agentAvatar();
+            if (request === avatarRequest && session.value) {
+                agentAvatar.value = avatar;
+                if (avatar && currentAgentUrl) {
+                    rememberAgent({ url: currentAgentUrl, avatar });
+                    refreshAgents();
+                }
+            }
+        } catch {
+            // Старый сервер или недоступный агент: остаётся иконка по умолчанию.
+        }
+    }
 
     function setSession(next: Session | null) {
         if (expiry !== undefined) clearTimeout(expiry);
         const remaining = next ? Date.parse(next.expiresAt) - Date.now() : 0;
         session.value = remaining > 0 ? next : null;
         if (session.value) {
+            adoptPendingAgent(session.value);
             expiry = setTimeout(() => setSession(null), Math.min(remaining, 2_147_483_647));
+        } else {
+            currentAgentUrl = undefined;
         }
+        void loadAgentAvatar(session.value);
     }
 
     async function checkSession() {
@@ -74,32 +114,34 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
         }
     }
 
-    async function loadAgents() {
-        if (props.demo) return;
-        try {
-            agents.value = await props.api.loginAgents();
-        } catch {
-            agents.value = [];
-        }
-    }
-
-    async function signInWithUrl() {
-        agentError.value = '';
-        const url = normalizeAgentUrl(agentUrl.value);
-        if (!url) {
-            agentError.value = agentUrlError;
+    async function signInWithAgent(url: string) {
+        actionError.value = '';
+        const normalized = normalizeAgentUrl(url);
+        if (!normalized) {
+            actionError.value = agentUrlError;
             return;
         }
-        rememberAgentUrl(url);
+        rememberAgent({ url: normalized });
+        rememberPendingAgentUrl(normalized);
+        refreshAgents();
         busy.value = true;
-        actionError.value = '';
         try {
-            await props.api.signIn(url);
+            await props.api.signIn(normalized);
         } catch (error) {
+            clearPendingAgentUrl();
             actionError.value = signInMessage(error);
         } finally {
             busy.value = false;
         }
+    }
+
+    function forgetRememberedAgent(url: string) {
+        forgetAgent(url);
+        refreshAgents();
+    }
+
+    function clearActionError() {
+        actionError.value = '';
     }
 
     async function completeSignIn() {
@@ -185,10 +227,9 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
     });
 
     onMounted(async () => {
-        if (!props.demo) agentUrl.value = readRememberedAgentUrl() ?? '';
+        refreshAgents();
         let callbackOk = true;
         if (route.name === 'authCallback') callbackOk = await completeSignIn();
-        if (!props.demo) await loadAgents();
         if (callbackOk) {
             await checkSession();
         } else {
@@ -197,7 +238,7 @@ export function useSession(props: { api: GeoContextApi; demo: boolean }) {
     });
 
     return {
-        session, setSession, loadingSession, agents, sessionError, actionError, agentUrl, agentError,
-        busy, checkSession, signInWithUrl, signIn, signOut,
+        session, setSession, loadingSession, agents, agentAvatar, sessionError, actionError,
+        busy, checkSession, signInWithAgent, forgetRememberedAgent, clearActionError, signIn, signOut,
     };
 }

@@ -1,11 +1,11 @@
-// ?????????? ???????????? ? ????????? ?????????????? ??????? ? ?????????? (API v2).
+// Сохранение исследования и вопросов через API v2 (несколько вопросов в составе).
 
 import { ApiError } from '../api.ts';
 import { isRecord } from '../contract.ts';
 import {
     cloneStatementContext, sameAddress, sameVersion,
-    type Address, type MaterialVersion, type ResearchQuestion, type ResearchRun, type ResearchReport,
-    type ResearchStudy, type StudyInput, type StudySnapshot, type VersionValue,
+    type Address, type MaterialVersion, type ResearchQuestion, type ResearchStudy,
+    type StudyInput, type StudySnapshot, type VersionValue,
 } from '../research-model.ts';
 import {
     mapAddress, mapKeyAddress, mapPolicy, wireAddress, wireStatementContext, type Raw,
@@ -39,111 +39,112 @@ export function createSaveStudy(deps: SaveStudyDeps) {
     const { transport, rawStudies, rawQuestions, questions, studyVersions, getRawQuestion, rememberRawQuestion, getMaterial, hydrateStudy } = deps;
     const { json } = transport;
 
-        async function save(id: string, input: StudyInput, etag: string): Promise<StudySnapshot> {
-            const researchId = id;
-            let researchVersion = input.version;
-            let researchRaw = rawStudies.get(idKey({ id, version: researchVersion }));
-            let researchEtag = etag;
-            if (!researchRaw) {
-                const response = await json<Raw>('/research/' + encodeURIComponent(id) + '/' + researchVersion);
-                researchRaw = response.data;
-                researchEtag = response.etag || researchRaw.etag || etag;
-            }
-            if (researchEtag !== etag) throw new ApiError(412, 'version_conflict');
-            if (input.questions.length !== 1) {
-                throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
-            }
-            const currentContent = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
-            const currentQuestionRefs: Address[] = Array.isArray(currentContent.questions)
-                ? currentContent.questions.map(mapAddress) : [];
-            const currentResearchPolicy = mapPolicy(researchRaw.policy ?? {});
-            const currentTitle = String(currentContent.title ?? '');
+    async function save(id: string, input: StudyInput, etag: string): Promise<StudySnapshot> {
+        const researchId = id;
+        let researchVersion = input.version;
+        let researchRaw = rawStudies.get(idKey({ id, version: researchVersion }));
+        let researchEtag = etag;
+        if (!researchRaw) {
+            const response = await json<Raw>('/research/' + encodeURIComponent(id) + '/' + researchVersion);
+            researchRaw = response.data;
+            researchEtag = response.etag || researchRaw.etag || etag;
+        }
+        if (researchEtag !== etag) throw new ApiError(412, 'version_conflict');
+        if (!input.questions.length) {
+            throw new ApiError(422, 'validation_failed', undefined, { questions: 'questions_required' });
+        }
+        const currentContent = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
+        const currentQuestionRefs: Address[] = Array.isArray(currentContent.questions)
+            ? currentContent.questions.map(mapAddress) : [];
+        const currentResearchPolicy = mapPolicy(researchRaw.policy ?? {});
+        const currentTitle = String(currentContent.title ?? '');
 
-            const hadQuestion = new Set(currentQuestionRefs.map(ref => ref.id));
+        const hadQuestion = new Set(currentQuestionRefs.map(ref => ref.id));
 
-            async function updateResearchRaw(response: Raw, responseEtag?: string) {
-                researchRaw = response;
-                const key = mapKeyAddress(response.key);
-                researchVersion = key.version;
-                researchEtag = responseEtag || response.etag || ('"' + researchVersion + '"');
-                rawStudies.set(idKey({ id: researchId, version: researchVersion }), response);
-                studyVersions.set(researchId, researchVersion);
+        async function updateResearchRaw(response: Raw, responseEtag?: string) {
+            researchRaw = response;
+            const key = mapKeyAddress(response.key);
+            researchVersion = key.version;
+            researchEtag = responseEtag || response.etag || ('"' + researchVersion + '"');
+            rawStudies.set(idKey({ id: researchId, version: researchVersion }), response);
+            studyVersions.set(researchId, researchVersion);
+        }
+
+        async function applyQuestionEdits(source: ResearchQuestion): Promise<Address | null> {
+            if (!hadQuestion.has(source.id)) return null;
+            const oldRaw = await getRawQuestion({ id: source.id, version: source.version }).catch(async () => {
+                return undefined;
+            });
+            if (oldRaw) {
+                const rawRefs = isRecord(oldRaw.content) && Array.isArray(oldRaw.content.materials)
+                    ? oldRaw.content.materials.map(mapAddress) : [];
+                await Promise.all(rawRefs.map(ref => getMaterial(ref).catch(() => undefined)));
             }
-
-            async function applyQuestionEdits(source: ResearchQuestion): Promise<Address | null> {
-                if (!hadQuestion.has(source.id)) return null;
-                const oldRaw = await getRawQuestion({ id: source.id, version: source.version }).catch(async () => {
-                    return undefined;
-                });
-                if (oldRaw) {
-                    const rawRefs = isRecord(oldRaw.content) && Array.isArray(oldRaw.content.materials)
-                        ? oldRaw.content.materials.map(mapAddress) : [];
-                    await Promise.all(rawRefs.map(ref => getMaterial(ref).catch(() => undefined)));
-                }
-                const oldKey = idKey({ id: source.id, version: source.version });
-                const old = oldRaw ? rememberRawQuestion(oldRaw) : questions.get(oldKey);
-                if (!old) throw new ApiError(404, 'not_found');
-                const oldRefs = old.materials.map(material => ({ id: material.id, version: material.version }));
-                const newRefs = source.materials.map(material => ({ id: material.id, version: material.version }));
-                let currentAddr: Address = { id: source.id, version: source.version };
-                let currentRaw = rawQuestions.get(idKey(currentAddr)) ?? oldRaw;
-                let currentEtag = source.etag || old.etag || (currentRaw?.etag as string | undefined);
-                if (!currentEtag) {
-                    const fetched = await json<Raw>('/questions/' + encodeURIComponent(source.id) + '/' + source.version);
-                    currentRaw = fetched.data;
-                    currentEtag = fetched.etag || currentRaw.etag;
-                }
-                async function saveQuestionResponse(response: Raw, headerEtag?: string) {
-                    const address = mapKeyAddress(response.key);
-                    rawQuestions.set(idKey(address), response);
-                    await Promise.all((isRecord(response.content) && Array.isArray(response.content.materials)
-                        ? response.content.materials.map(mapAddress) : []).map(ref => getMaterial(ref).catch(() => undefined)));
-                    rememberRawQuestion(response);
-                    currentAddr = address;
-                    currentRaw = response;
-                    currentEtag = headerEtag || response.etag || currentEtag;
-                }
-                const oldStatements = (old.statements ?? []).map(cloneStatementContext);
-                const newStatements = (source.statements ?? []).map(cloneStatementContext);
-                const textChanged = old.text !== source.text;
-                const statementsChanged = JSON.stringify(oldStatements) !== JSON.stringify(newStatements);
-                if (textChanged || statementsChanged) {
-                    const payload: Raw = {};
-                    if (textChanged) payload.text = source.text;
-                    if (statementsChanged) payload.statements = newStatements.map(wireStatementContext);
-                    const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version,
-                        'PUT', payload, { 'If-Match': currentEtag! });
-                    await saveQuestionResponse(response.data, response.etag);
-                }
-                const sameIds = oldRefs.length === newRefs.length
-                    && oldRefs.every((ref, index) => ref.id === newRefs[index].id && sameVersion(ref.version, newRefs[index].version));
-                if (!sameIds) {
-                    const oldById = new Map(oldRefs.map(ref => [ref.id, ref]));
-                    const newById = new Map(newRefs.map(ref => [ref.id, ref]));
-                    for (const ref of oldRefs) {
-                        if (!newById.has(ref.id)) {
-                            const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
-                                + '/materials/' + encodeURIComponent(ref.id), 'DELETE', undefined, { 'If-Match': currentEtag! });
-                            await saveQuestionResponse(response.data, response.etag);
-                        }
-                    }
-                    for (const ref of newRefs) {
-                        const previous = oldById.get(ref.id);
-                        if (!previous) {
-                            const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
-                                + '/materials', 'POST', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
-                            await saveQuestionResponse(response.data, response.etag);
-                        } else if (!sameVersion(previous.version, ref.version)) {
-                            const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
-                                + '/materials/' + encodeURIComponent(ref.id), 'PUT', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
-                            await saveQuestionResponse(response.data, response.etag);
-                        }
+            const oldKey = idKey({ id: source.id, version: source.version });
+            const old = oldRaw ? rememberRawQuestion(oldRaw) : questions.get(oldKey);
+            if (!old) throw new ApiError(404, 'not_found');
+            const oldRefs = old.materials.map(material => ({ id: material.id, version: material.version }));
+            const newRefs = source.materials.map(material => ({ id: material.id, version: material.version }));
+            let currentAddr: Address = { id: source.id, version: source.version };
+            let currentRaw = rawQuestions.get(idKey(currentAddr)) ?? oldRaw;
+            let currentEtag = source.etag || old.etag || (currentRaw?.etag as string | undefined);
+            if (!currentEtag) {
+                const fetched = await json<Raw>('/questions/' + encodeURIComponent(source.id) + '/' + source.version);
+                currentRaw = fetched.data;
+                currentEtag = fetched.etag || currentRaw.etag;
+            }
+            async function saveQuestionResponse(response: Raw, headerEtag?: string) {
+                const address = mapKeyAddress(response.key);
+                rawQuestions.set(idKey(address), response);
+                await Promise.all((isRecord(response.content) && Array.isArray(response.content.materials)
+                    ? response.content.materials.map(mapAddress) : []).map(ref => getMaterial(ref).catch(() => undefined)));
+                rememberRawQuestion(response);
+                currentAddr = address;
+                currentRaw = response;
+                currentEtag = headerEtag || response.etag || currentEtag;
+            }
+            const oldStatements = (old.statements ?? []).map(cloneStatementContext);
+            const newStatements = (source.statements ?? []).map(cloneStatementContext);
+            const textChanged = old.text !== source.text;
+            const statementsChanged = JSON.stringify(oldStatements) !== JSON.stringify(newStatements);
+            if (textChanged || statementsChanged) {
+                const payload: Raw = {};
+                if (textChanged) payload.text = source.text;
+                if (statementsChanged) payload.statements = newStatements.map(wireStatementContext);
+                const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version,
+                    'PUT', payload, { 'If-Match': currentEtag! });
+                await saveQuestionResponse(response.data, response.etag);
+            }
+            const sameIds = oldRefs.length === newRefs.length
+                && oldRefs.every((ref, index) => ref.id === newRefs[index].id && sameVersion(ref.version, newRefs[index].version));
+            if (!sameIds) {
+                const oldById = new Map(oldRefs.map(ref => [ref.id, ref]));
+                const newById = new Map(newRefs.map(ref => [ref.id, ref]));
+                for (const ref of oldRefs) {
+                    if (!newById.has(ref.id)) {
+                        const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
+                            + '/materials/' + encodeURIComponent(ref.id), 'DELETE', undefined, { 'If-Match': currentEtag! });
+                        await saveQuestionResponse(response.data, response.etag);
                     }
                 }
-                return currentAddr;
+                for (const ref of newRefs) {
+                    const previous = oldById.get(ref.id);
+                    if (!previous) {
+                        const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
+                            + '/materials', 'POST', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
+                        await saveQuestionResponse(response.data, response.etag);
+                    } else if (!sameVersion(previous.version, ref.version)) {
+                        const response = await json<Raw>('/questions/' + encodeURIComponent(currentAddr.id) + '/' + currentAddr.version
+                            + '/materials/' + encodeURIComponent(ref.id), 'PUT', { material: wireAddress(ref) }, { 'If-Match': currentEtag! });
+                        await saveQuestionResponse(response.data, response.etag);
+                    }
+                }
             }
+            return currentAddr;
+        }
 
-            const question = input.questions[0];
+        const finalAddresses: Address[] = [];
+        for (const question of input.questions) {
             let finalAddress: Address;
             if (hadQuestion.has(question.id)) {
                 finalAddress = await applyQuestionEdits(question) ?? { id: question.id, version: question.version };
@@ -178,31 +179,33 @@ export function createSaveStudy(deps: SaveStudyDeps) {
                 finalAddress = questionAddress;
                 if (isRecord(result.research)) await updateResearchRaw(result.research, response.etag);
             }
-
-            const researchContentNow = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
-            const currentAfterQuestion: Address[] = Array.isArray(researchContentNow.questions)
-                ? researchContentNow.questions.map(mapAddress) : [];
-            const oldTitle = String(researchContentNow.title ?? currentTitle);
-            const oldAdditional = researchContentNow.additionalFields;
-            const newAdditional = input.extraFields ?? {};
-            const titleChanged = oldTitle !== input.title;
-            const compositionChanged = currentAfterQuestion.length !== 1
-                || !sameAddress(currentAfterQuestion[0], finalAddress);
-            const extraChanged = JSON.stringify(oldAdditional ?? {}) !== JSON.stringify(newAdditional);
-            if (titleChanged || compositionChanged || extraChanged) {
-                const payload: Raw = {};
-                if (titleChanged) payload.title = input.title;
-                if (compositionChanged) payload.questions = [wireAddress(finalAddress)];
-                if (extraChanged) {
-                    if (Object.keys(newAdditional).length) payload.additionalFields = newAdditional;
-                    else payload.clearAdditionalFields = true;
-                }
-                const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion,
-                    'PUT', payload, { 'If-Match': researchEtag });
-                await updateResearchRaw(response.data, response.etag);
-            }
-            return hydrateStudy(researchRaw);
+            finalAddresses.push(finalAddress);
         }
+
+        const researchContentNow = (isRecord(researchRaw.content) ? researchRaw.content : {}) as Raw;
+        const currentAfterQuestion: Address[] = Array.isArray(researchContentNow.questions)
+            ? researchContentNow.questions.map(mapAddress) : [];
+        const oldTitle = String(researchContentNow.title ?? currentTitle);
+        const oldAdditional = researchContentNow.additionalFields;
+        const newAdditional = input.extraFields ?? {};
+        const titleChanged = oldTitle !== input.title;
+        const compositionChanged = currentAfterQuestion.length !== finalAddresses.length
+            || finalAddresses.some((address, index) => !sameAddress(currentAfterQuestion[index], address));
+        const extraChanged = JSON.stringify(oldAdditional ?? {}) !== JSON.stringify(newAdditional);
+        if (titleChanged || compositionChanged || extraChanged) {
+            const payload: Raw = {};
+            if (titleChanged) payload.title = input.title;
+            if (compositionChanged) payload.questions = finalAddresses.map(wireAddress);
+            if (extraChanged) {
+                if (Object.keys(newAdditional).length) payload.additionalFields = newAdditional;
+                else payload.clearAdditionalFields = true;
+            }
+            const response = await json<Raw>('/research/' + encodeURIComponent(researchId) + '/' + researchVersion,
+                'PUT', payload, { 'If-Match': researchEtag });
+            await updateResearchRaw(response.data, response.etag);
+        }
+        return hydrateStudy(researchRaw);
+    }
 
     return save;
 }

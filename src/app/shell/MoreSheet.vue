@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import AgentAvatar from '../../shared/AgentAvatar.vue';
 import Icon from '../../shared/Icon.vue';
 import { activeSection, primaryNav, secondaryNav } from './navigation.ts';
 
-const props = defineProps<{ show: boolean; agent: string }>();
+const props = defineProps<{ show: boolean; agent: string; agentAvatar?: string | null }>();
 const emit = defineEmits<{ close: []; logout: [] }>();
 const router = useRouter();
 const route = useRoute();
@@ -58,7 +59,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys));
                     </div>
                     <div class="more-sheet__divider"></div>
                     <div class="more-sheet__account">
-                        <span class="more-sheet__avatar"><Icon name="user" :size="16" /></span>
+                        <span class="more-sheet__avatar"><AgentAvatar :src="agentAvatar" :size="16" /></span>
                         <span class="more-sheet__who">
                             <strong>{{ agent }}</strong>
                             <small>Текущий агент</small>

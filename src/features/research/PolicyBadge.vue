@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
-    clonePolicy, originLabels, policyExplanation, policyLabel, rightLabels,
+    clonePolicy, originLabels, policyLabel, rightLabels,
     type ObjectStatus, type Policy, type Rights,
 } from '../../api/research-model.ts';
 import CopyableId from '../../shared/CopyableId.vue';
@@ -31,7 +31,6 @@ const tone = computed(() => {
     if (!supplement) return 'readonly';
     return 'editable';
 });
-const effective = computed(() => ({ policy: props.policy, rights: props.rights }));
 const effectivePermissions = computed(() => props.rights?.permissions ?? props.policy.permissions);
 const allowed = computed(() => rightLabels.filter(right => !!effectivePermissions.value[right.key]));
 const denied = computed(() => rightLabels.filter(right => !effectivePermissions.value[right.key]));
@@ -44,14 +43,6 @@ const basisText = computed(() => {
 const fixedSummary = computed(() => props.policy.fixed
     ? 'Политика зафиксирована при подписи: права объекта больше не меняются.'
     : 'Черновик политики: права можно изменить до первой подписи.');
-const unavailable = computed(() => {
-    const reasons: string[] = [];
-    const permissions = effectivePermissions.value;
-    if (!permissions.supplement) reasons.push(policyExplanation(effective.value, 'edit'));
-    if (!permissions.derive) reasons.push(policyExplanation(effective.value, 'derive'));
-    if (!permissions.use) reasons.push(policyExplanation(effective.value, 'use'));
-    return reasons;
-});
 const extraKeys = computed(() => Object.keys(props.policy.permissions).filter(key =>
     !['view', 'use', 'derive', 'supplement'].includes(key)));
 
@@ -137,10 +128,7 @@ function toggle(key: string, value: boolean) {
             <p v-if="editable && policy.fixed" class="policy-note">Политика подписанного объекта неизменна. Новая политика действует только для будущих объектов.</p>
 
             <details class="policy-technical">
-                <summary>Почему недоступны действия</summary>
-                <div v-if="unavailable.length" class="policy-explanations">
-                    <p v-for="reason in unavailable" :key="reason">{{ reason }}</p>
-                </div>
+                <summary>Сведения о политике</summary>
                 <div class="policy-meta-block">
                     <div class="policy-meta-row">
                         <span class="meta-label">Версия политики</span>

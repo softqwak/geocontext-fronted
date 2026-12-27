@@ -89,7 +89,7 @@ export function buildReport(db: Database, run: ResearchRun, at: string): Researc
         researchTitle: run.snapshot.title, researchVersion: run.researchVersion,
         runNumber: run.number, createdAt: at,
         executor: { ...run.executor }, executorDid: run.executorDid,
-        signature, researchAuthors: run.snapshot.questions[0]?.authors.map(cloneAuthor) ?? [],
+        signature, researchAuthors: (run.snapshot.researchAuthors ?? run.snapshot.questions[0]?.authors ?? []).map(cloneAuthor),
         summary: summarizeAnswers(answers), answers,
         etag: '"' + hash64(id + ':' + reportVersion) + '"',
     };

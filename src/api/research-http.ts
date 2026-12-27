@@ -365,7 +365,9 @@ export function createHttpResearchApi(request: typeof fetch = globalThis.fetch.b
             await Promise.all((isRecord(response.data.content) && Array.isArray(response.data.content.materials)
                 ? response.data.content.materials.map(mapAddress) : []).map(ref => getMaterial(ref).catch(() => undefined)));
             rememberRawQuestion(response.data);
-            const questionsPayload = [wireAddress(newAddress)];
+            const questionsPayload = snapshot.data.questions.map(item => item.id === questionId
+                ? wireAddress(newAddress)
+                : wireAddress({ id: item.id, version: item.version }));
             const researchRaw = rawStudies.get(idKey({ id, version: snapshot.data.version }));
             const researchEtag = researchRaw?.etag || snapshot.etag;
             const researchResponse = await json<Raw>('/research/' + encodeURIComponent(id) + '/' + snapshot.data.version,

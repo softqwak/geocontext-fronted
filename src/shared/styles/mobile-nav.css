@@ -120,10 +120,10 @@
 
 @media (max-width: 989px) {
     .app-header { min-height: 52px; padding: 0 8px; gap: 6px; }
-    .app-header__left { gap: 4px; }
+    .app-header__left { gap: 6px; }
     .app-header__right { gap: 4px; }
     .header-nav { gap: 4px; }
-    .header-brand { gap: 7px; }
+    .header-brand { gap: 8px; padding-inline: 2px; }
     .header-brand__title { max-width: 120px; font-size: .95em; }
     .mobile-tabs {
         display: flex;
@@ -164,17 +164,19 @@
 }
 
 @media (max-width: 720px) {
-    .header-brand__title { max-width: 92px; }
+    .header-brand { gap: 0; padding-inline: 2px; }
+    .header-brand__logo { display: none; }
+    .header-brand__title { max-width: 104px; }
 }
 @media (max-width: 520px) {
     .app-header { padding-inline: 8px; gap: 4px; }
-    .app-header__left { gap: 2px; }
+    .app-header__left { gap: 4px; }
     .app-header__right { gap: 2px; }
     .header-nav { gap: 2px; }
-    .header-brand { gap: 6px; }
-    .header-brand__title { max-width: 64px; }
+    .header-brand { padding-inline: 2px; }
+    .header-brand__title { max-width: 88px; }
     .history-nav { gap: 0; }
 }
 @media (max-width: 400px) {
-    .header-brand__title { max-width: 40px; }
+    .header-brand__title { max-width: 60px; }
 }

@@ -21,6 +21,7 @@ const props = defineProps<{
     materials: Material[];
     commands: Command[];
     agent: string;
+    agentAvatar?: string | null;
     pageTitle: string;
 }>();
 const emit = defineEmits<{ logout: []; expired: [] }>();
@@ -80,10 +81,11 @@ defineExpose({ openCommands, openSearch, openMore });
                 <Icon name="command" :size="16" />
                 <kbd>Ctrl+K</kbd>
             </button>
-            <AgentMenu :agent="agent" @home="home" @account="account" @settings="settings"
-                @logout="emit('logout')" />
+            <AgentMenu :agent="agent" :agent-avatar="agentAvatar" @home="home" @account="account"
+                @settings="settings" @logout="emit('logout')" />
         </div>
         <CommandPalette ref="palette" :commands="commands" />
-        <MoreSheet :show="more" :agent="agent" @close="more = false" @logout="emit('logout')" />
+        <MoreSheet :show="more" :agent="agent" :agent-avatar="agentAvatar" @close="more = false"
+            @logout="emit('logout')" />
     </header>
 </template>

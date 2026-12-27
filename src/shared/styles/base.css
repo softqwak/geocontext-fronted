@@ -74,6 +74,14 @@
     color-scheme: dark;
 }
 * { box-sizing: border-box; }
+.agent-avatar, .agent-popover__avatar, .more-sheet__avatar { overflow: hidden; }
+.agent-avatar__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+}
 body, h2, p, dl, dd, pre { margin: 0; }
 body { overflow: hidden; background: var(--bg); color: var(--text); }
 a { color: var(--primary); text-decoration: none; }
@@ -541,10 +549,26 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     font-size: .8em;
 }
 .app-footer__brand { font-weight: 600; color: var(--text); }
-.app-footer__links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
-.app-footer__links a { color: var(--muted); text-decoration: none; }
-.app-footer__links a:hover { color: var(--text); text-decoration: underline; }
 .app-footer__meta { color: var(--muted); }
+.scroll-top {
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 30;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--shadow);
+}
+.scroll-top:hover:not(:disabled) { background: var(--hover); border-color: var(--line); }
+.scroll-top-enter-active, .scroll-top-leave-active { transition: opacity .15s ease, transform .15s ease; }
+.scroll-top-enter-from, .scroll-top-leave-to { opacity: 0; transform: translateY(4px); }
 :root[data-reduced-motion="true"] *, :root[data-reduced-motion="true"] *::before, :root[data-reduced-motion="true"] *::after {
     transition: none !important;
     animation: none !important;
@@ -557,6 +581,14 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .account-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .account-tabs { position: static; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; padding: 4px; gap: 2px; scrollbar-width: none; }
     .account-tabs button { width: auto; white-space: nowrap; flex: none; }
+}
+@media (max-width: 989px) {
+    .app-footer { display: none; }
+    .scroll-top { right: 12px; bottom: calc(58px + env(safe-area-inset-bottom) + 10px); }
+    /* iOS Safari приближает страницу при фокусе на поле, если шрифт меньше 16px. */
+    input:not([type=checkbox],[type=file],[type=range],[type=color]),
+    select,
+    textarea { font-size: 16px !important; }
 }
 @media (max-width: 720px) {
     :root, .desktop { --unit: 40px; }

@@ -41,8 +41,9 @@
 .catalog-search input[type=search]::placeholder { color: var(--muted); }
 .catalog-filters { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .catalog-scope {
-    display: flex; align-items: center; gap: 4px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
     flex: 0 1 auto; max-width: 380px; min-width: 0;
+    overflow: visible;
     border-radius: 0; background: transparent;
 }
 .catalog-scope button { flex: none; gap: 6px; }
@@ -83,6 +84,7 @@
 .catalog-empty .catalog-new { margin-top: 4px; }
 .research-list {
     list-style: none; margin: 0; padding: 0; display: grid; gap: 0;
+    flex: none;
     border: 1px solid var(--line); border-radius: var(--radius);
     background: var(--panel); overflow: hidden;
 }

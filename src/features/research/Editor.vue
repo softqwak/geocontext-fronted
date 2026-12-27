@@ -224,22 +224,6 @@ function applySnapshot(snapshot: StudySnapshot) {
     }
 }
 
-async function achievedView(id: string) {
-    try {
-        const statements = await props.api.statements();
-        const statement = statements
-            .filter(item => item.results.some(source => source.research.id === id))
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-        if (statement) {
-            return { name: 'statement', params: { id: statement.id, version: statement.version } };
-        }
-    } catch { /* без доступа к утверждениям остаётся следующий уровень */ }
-    const run = history.value.find(item => item.state === 'succeeded' && item.id === study.value?.latestSuccessfulRunId)
-        ?? history.value.find(item => item.state === 'succeeded');
-    if (run) return { name: 'result', params: { id, run: run.id + ':' + run.version } };
-    return undefined;
-}
-
 async function load(showRefresh = true) {
     const seq = ++loadNumber;
     disposeRuns();
@@ -260,16 +244,9 @@ async function load(showRefresh = true) {
         selectedQuestionId.value = study.value?.questions[0]?.id;
         if (requestedTab) tab.value = requestedTab;
         else if (props.run) tab.value = 'runs';
+        else tab.value = 'questions';
         await loadRuns(seq);
         if (seq !== loadNumber || disposed) return;
-        if (!requestedTab && !props.run) {
-            const target = await achievedView(saved.data.id);
-            if (seq !== loadNumber || disposed) return;
-            if (target) {
-                await router.replace(target);
-                return;
-            }
-        }
         if (showRefresh) emit('refresh');
     } catch (error) {
         if (seq !== loadNumber || disposed) return;
@@ -373,11 +350,10 @@ function openPreview(material: MaterialVersion) {
 const headerMenu = computed(() => {
     const current = study.value;
     if (!current) return [];
-    const singleReason = current.questions.length !== 1 ? 'Сначала оставьте в исследовании ровно один вопрос' : '';
     const templateReason = !current.owned ? 'Шаблон сохраняется только из собственного исследования'
-        : current.status === 'draft' ? 'Сначала сохраните и подпишите исследование' : singleReason;
+        : current.status === 'draft' ? 'Сначала сохраните и подпишите исследование' : '';
     const deriveReason = current.status === 'draft' ? 'Сначала сохраните исследование'
-        : !canDerive(current) ? policyExplanation(current, 'derive') : singleReason;
+        : !canDerive(current) ? policyExplanation(current, 'derive') : '';
     const archiveReason = !current.owned ? 'Архивировать может только владелец исследования' : '';
     return [
         { id: 'template', label: 'Сохранить как шаблон', disabled: !!templateReason, reason: templateReason },
@@ -415,7 +391,7 @@ function headerAction(action: string) {
         headerConfirm.value = {
             action,
             title: 'Дублировать исследование?',
-            message: 'Будет создана копия исследования «' + title + '» с текущим вопросом и материалами.',
+            message: 'Будет создана копия исследования «' + title + '» со всеми вопросами и материалами.',
             confirmLabel: 'Да, дублировать',
             danger: false,
         };
@@ -730,14 +706,9 @@ onUnmounted(() => {
                                         @card-dragover="onCardDragOver(question, $event)"
                                         @card-drop="onCardDrop(question, $event)"
                                         @card-dragleave="onCardDragLeave(question, $event)" />
-                                    <div v-if="study.questions.length < 1" class="add-between">
-                                        <button type="button" class="small-btn" @click="addQuestion(index + 1)">
-                                            <Icon name="plus" :size="13" />Добавить вопрос
-                                        </button>
-                                    </div>
                                 </template>
                                 <div v-if="dropIndex === study.questions.length" class="drop-line" aria-hidden="true"></div>
-                                <button v-if="study.questions.length < 1" ref="addQuestionButton" type="button" class="add-question-btn"
+                                <button ref="addQuestionButton" type="button" class="add-question-btn"
                                     @click="addQuestion()">
                                     <Icon name="plus" :size="15" />Добавить вопрос
                                 </button>

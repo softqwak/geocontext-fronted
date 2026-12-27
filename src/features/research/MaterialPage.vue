@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api/api.ts';
 import { dateLabel } from '../../api/contract.ts';
 import {
-    indexStatusLabels, materialKindLabels, versionLabel,
+    materialKindLabels, versionLabel,
     type MaterialContent, type MaterialVersion, type ResearchApi,
 } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
@@ -148,9 +148,6 @@ onUnmounted(() => clearTimeout(copyTimer));
                             {{ materialKindLabels[material.kind] }}
                         </span>
                         <span class="edition-badge">редакция {{ versionLabel(material.version) }} из {{ versionLabel(material.latestVersion) }}</span>
-                        <span v-if="material.indexStatus" class="edition-badge" :class="'index-' + material.indexStatus">
-                            {{ indexStatusLabels[material.indexStatus] }}
-                        </span>
                         <span class="edition-badge">{{ dateLabel(material.createdAt) }}</span>
                     </div>
 

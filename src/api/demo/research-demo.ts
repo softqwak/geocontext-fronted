@@ -78,13 +78,13 @@ export function createDemoResearchApi(
                 } else if (input.kind === 'template') {
                     const template = db.templates.find(item => item.id === input.id && sameVersionText(item.version, input.version));
                     if (!template) throw new ApiError(404, 'not_found');
-                    if (template.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
+                    if (!template.questions.length) throw new ApiError(422, 'validation_failed', undefined, { questions: 'questions_required' });
                     if (!rightsFor(template.homeDid, me, template.policy).permissions.derive) throw new ApiError(403, 'forbidden');
                     study = makeDerivedStudy(db, me, template, 'template', epoch(), { id: template.id, version: template.version });
                 } else {
                     const source = findStudy(db, input.id);
                     if (!sameVersionText(source.version, input.version)) throw new ApiError(404, 'not_found');
-                    if (source.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
+                    if (!source.questions.length) throw new ApiError(422, 'validation_failed', undefined, { questions: 'questions_required' });
                     if (!rightsFor(source.homeDid, me, source.policy).permissions.view) throw new ApiError(404, 'not_found');
                     if (!rightsFor(source.homeDid, me, source.policy).permissions.derive) throw new ApiError(403, 'forbidden');
                     study = makeDerivedStudy(db, me, source, 'copy', epoch(), { id: source.id, version: source.version });
@@ -154,14 +154,13 @@ export function createDemoResearchApi(
                 const updatedQuestion = signQuestion(question, question.text, question.materials, question.policy, me.did, 'coauthor', at, version);
                 updatedQuestion.authors = [...question.authors.map(cloneAuthor), makeAuthor(me.did, 'coauthor', at, version)];
                 updatedQuestion.editorDid = null;
-                const index = study.questions.findIndex(item => item.id === questionId);
                 const researchVersion = newVersion();
                 study.previous = { id: study.id, version: study.version };
-                study.questions = [updatedQuestion];
+                study.questions = study.questions.map(item => item.id === questionId ? updatedQuestion : item);
                 study.version = researchVersion;
                 study.updatedAt = at;
                 study.etag = '"' + hash64(study.id + ':' + researchVersion) + '"';
-                study.links = [{ id: updatedQuestion.id, version: updatedQuestion.version }];
+                study.links = study.questions.map(item => ({ id: item.id, version: item.version }));
                 study.signatures.push(makeSignature(me.did, 'editor', at, researchVersion, study.id + ':coauthor:' + questionId));
                 study.editorDid = me.did;
                 return publicSnapshot(db, study, me);
@@ -177,7 +176,7 @@ export function createDemoResearchApi(
                 const study = findStudy(db, id);
                 if (version !== undefined && !sameVersionText(study.version, version)) throw new ApiError(409, 'conflict');
                 if (!rightsFor(study.homeDid, me, study.policy).permissions.derive) throw new ApiError(403, 'forbidden');
-                if (study.questions.length !== 1) throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
+                if (!study.questions.length) throw new ApiError(422, 'validation_failed', undefined, { questions: 'questions_required' });
                 const at = epoch();
                 const source: Address = { id: study.id, version: study.version };
                 const templateVersion = newVersion();
@@ -295,7 +294,7 @@ export function createDemoResearchApi(
                 }
                 const fieldErrors: Record<string, string> = {};
                 if (!study.title.trim()) fieldErrors.title = 'title_required';
-                if (study.questions.length !== 1) fieldErrors.questions = 'single_question_required';
+                if (!study.questions.length) fieldErrors.questions = 'questions_required';
                 study.questions.forEach((question, index) => {
                     if (!question.text.trim()) fieldErrors['questions[' + index + '].text'] = 'question_text_required';
                     if (!question.materials.length) fieldErrors['questions[' + index + '].materials'] = 'material_required';

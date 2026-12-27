@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import AgentAvatar from '../../shared/AgentAvatar.vue';
 import Icon from '../../shared/Icon.vue';
 import type { IconName } from '../../shared/icons.ts';
 
-defineProps<{ agent: string }>();
+defineProps<{ agent: string; agentAvatar?: string | null }>();
 const emit = defineEmits<{ home: []; account: []; settings: []; logout: [] }>();
 const route = useRoute();
 const root = ref<HTMLElement>();
@@ -55,11 +56,11 @@ onUnmounted(() => {
         <button type="button" class="agent-menu" :class="{ 'is-open': open }"
             :title="'Агент: ' + agent + '. Меню профиля'" :aria-label="'Меню профиля: ' + agent"
             aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-            <span class="agent-avatar"><Icon name="user" :size="15" /></span>
+            <span class="agent-avatar"><AgentAvatar :src="agentAvatar" :size="15" /></span>
         </button>
         <div v-if="open" class="agent-popover" role="menu" aria-label="Меню профиля">
             <div class="agent-popover__head">
-                <span class="agent-popover__avatar"><Icon name="user" :size="18" /></span>
+                <span class="agent-popover__avatar"><AgentAvatar :src="agentAvatar" :size="18" /></span>
                 <span class="agent-popover__identity">
                     <strong>{{ agent }}</strong>
                     <small>Текущий агент</small>

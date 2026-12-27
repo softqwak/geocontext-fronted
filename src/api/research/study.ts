@@ -51,14 +51,6 @@ export function readinessIssues(study: ResearchStudy): ReadinessIssue[] {
         issues.push({ id: 'no-questions', label: 'Добавьте вопрос', field: 'questions', target: { kind: 'questions' } });
         return issues;
     }
-    if (study.questions.length > 1) {
-        issues.push({
-            id: 'single-question',
-            label: 'В исследовании должен быть ровно один вопрос: оставьте один',
-            field: 'questions',
-            target: { kind: 'questions' },
-        });
-    }
     study.questions.forEach((question, index) => {
         const number = index + 1;
         if (!question.text.trim()) {
@@ -97,9 +89,9 @@ export function issuesFromFieldErrors(fieldErrors: Record<string, string> | unde
         } else if (field === 'questions') {
             issues.push({
                 id: 'server-questions',
-                label: code === 'single_question_required'
-                    ? 'Сервер: в исследовании должен быть ровно один вопрос'
-                    : 'Сервер: добавьте вопрос (' + code + ')',
+                label: code === 'questions_required' || code === 'no_questions'
+                    ? 'Сервер: добавьте хотя бы один вопрос'
+                    : 'Сервер: проверьте состав вопросов (' + code + ')',
                 field,
                 target: { kind: 'questions' },
             });

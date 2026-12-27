@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { dateLabel, indexLabels, type Material } from '../../api/contract.ts';
+import { dateLabel, type Material } from '../../api/contract.ts';
 import { agentOf, questionReady, type ResearchStudy } from '../../api/research-model.ts';
 import AgentChip from '../../shared/AgentChip.vue';
 import Icon from '../../shared/Icon.vue';
@@ -220,7 +220,7 @@ function shortDate(iso: string) {
                                     </span>
                                     <span class="home-material__text">
                                         <strong>{{ material.name }}</strong>
-                                        <small>ред. {{ material.key.version }}, {{ indexLabels[material.indexStatus] }}</small>
+                                        <small>ред. {{ material.key.version }}</small>
                                     </span>
                                 </router-link>
                             </li>

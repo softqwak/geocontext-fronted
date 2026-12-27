@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { NModal } from 'naive-ui';
 import type { MaterialContent, MaterialVersion, ResearchApi } from '../../api/research-model.ts';
-import { indexStatusLabels, materialKindLabels } from '../../api/research-model.ts';
+import { materialKindLabels } from '../../api/research-model.ts';
 import { parseGeo, type Shape } from '../map/geo.ts';
 import GeoMapView, { type MapLayer } from '../map/GeoMapView.vue';
 import { defineAsyncComponent } from 'vue';
 import AgentChip from '../../shared/AgentChip.vue';
 import PolicyBadge from './PolicyBadge.vue';
 import CopyableId from '../../shared/CopyableId.vue';
+import { truncateDocumentText } from '../../shared/document-text.ts';
+
+const PREVIEW_LIMIT = 6000;
 
 const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'));
 const props = defineProps<{ show: boolean; api: ResearchApi; material?: MaterialVersion | null }>();
@@ -19,6 +22,11 @@ const error = ref('');
 const content = shallowRef<MaterialContent>();
 const shapes = shallowRef<Shape[]>([]);
 let request = 0;
+const previewText = computed(() => {
+    const value = content.value?.text || '';
+    return value ? truncateDocumentText(value, PREVIEW_LIMIT) : 'Текст материала пуст.';
+});
+const previewTruncated = computed(() => (content.value?.text || '').length > PREVIEW_LIMIT);
 
 async function load() {
     const material = props.material;
@@ -68,7 +76,6 @@ function layerFor(material: MaterialVersion): MapLayer[] {
             <div class="material-preview-meta">
                 <span>{{ materialKindLabels[material.kind] }}</span>
                 <span>редакция {{ material.version }} из {{ material.latestVersion }}</span>
-                <span v-if="material.indexStatus" :class="'index-' + material.indexStatus">{{ indexStatusLabels[material.indexStatus] }}</span>
                 <AgentChip :agent="material.author" :signature="material.signatures.at(-1)" compact />
                 <PolicyBadge :policy="material.policy" :rights="material.rights" :status="material.status" compact />
             </div>
@@ -88,7 +95,12 @@ function layerFor(material: MaterialVersion): MapLayer[] {
                     :empty-text="'В слое нет геометрии.'" />
                 <PdfViewer v-else-if="content.mediaType === 'application/pdf'" :key="material.id + ':' + material.version"
                         :url="'/api/v2/materials/' + encodeURIComponent(material.id) + '/' + encodeURIComponent(material.version) + '/pdf'" />
-                    <pre v-else class="original material-preview-text">{{ content.text || 'Текст материала пуст.' }}</pre>
+                    <template v-else>
+                        <pre class="original material-preview-text">{{ previewText }}</pre>
+                        <small v-if="previewTruncated" class="meta">
+                            Показан фрагмент документа. Полный текст откроется на странице материала.
+                        </small>
+                    </template>
                 <small v-if="material.sha256">SHA-256 <CopyableId :value="material.sha256" label="SHA-256 материала" compact /></small>
             </template>
         </div>

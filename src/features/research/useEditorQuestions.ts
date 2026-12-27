@@ -107,10 +107,6 @@ export function useEditorQuestions(options: {
             showNotice(policyExplanation(study.value, 'edit'), true);
             return;
         }
-        if (study.value.questions.length >= 1) {
-            showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы создать новый.', true);
-            return;
-        }
         const id = 'q-' + crypto.randomUUID();
         const owner = agent.value ?? study.value.owner;
         const question: ResearchQuestion = {
@@ -142,10 +138,6 @@ export function useEditorQuestions(options: {
         if (!study.value) return;
         if (!questionEditable(question) || !studyEditable(study.value)) {
             showNotice(policyExplanation(question, 'edit'), true);
-            return;
-        }
-        if (study.value.questions.length >= 1) {
-            showNotice('В исследовании может быть только один вопрос. Дублирование недоступно.', true);
             return;
         }
         const id = 'q-' + crypto.randomUUID();
@@ -486,8 +478,9 @@ export function useEditorQuestions(options: {
         const max = study.value?.questions.length ?? 0;
         const insertAt = Math.max(0, Math.min(max, index));
         dropIndex.value = null;
-        if (!study.value || !studyEditable(study.value)) {
-            showNotice(policyExplanation(study.value ?? study.value!.questions[0], 'edit'), true);
+        if (!study.value) return;
+        if (!studyEditable(study.value)) {
+            showNotice(policyExplanation(study.value, 'edit'), true);
             return;
         }
         if (dragTypes(event).includes('application/x-geocontext-question-move')) {
@@ -520,8 +513,8 @@ export function useEditorQuestions(options: {
             showNotice(policyExplanation(study.value, 'edit'), true);
             return;
         }
-        if (study.value.questions.length >= 1) {
-            showNotice('В исследовании может быть только один вопрос. Удалите текущий вопрос, чтобы добавить вопрос из окружения.', true);
+        if (study.value.questions.some(item => item.id === source.id || item.origin?.sourceQuestionId === source.id)) {
+            showNotice('Этот вопрос уже добавлен в исследование.');
             return;
         }
         const copied = cloneQuestion(source);

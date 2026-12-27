@@ -18,8 +18,8 @@ import type { LogEntry } from '../../features/diagnostics/diagnostics.ts';
 import { settings } from '../../shared/settings.ts';
 
 const props = defineProps<{
-    api: GeoContextApi; researchApi: ResearchApi; agent: string; capabilities: Capabilities;
-    demo: boolean; busy: boolean; error: string;
+    api: GeoContextApi; researchApi: ResearchApi; agent: string; agentAvatar?: string | null;
+    capabilities: Capabilities; demo: boolean; busy: boolean; error: string;
 }>();
 const emit = defineEmits<{ expired: []; logout: [] }>();
 const router = useRouter();
@@ -178,7 +178,8 @@ onUnmounted(() => { removeGuard?.(); });
 <template>
     <div class="desktop" :class="'density-' + settings.density">
         <AppHeader ref="header" :api="api" :studies="studies" :materials="materials" :commands="commands"
-            :agent="agent" :page-title="headerTitle" @expired="emit('expired')" @logout="emit('logout')" />
+            :agent="agent" :agent-avatar="agentAvatar" :page-title="headerTitle"
+            @expired="emit('expired')" @logout="emit('logout')" />
         <main id="content" tabindex="-1" class="app-main">
             <div class="app-page">
                 <WorkspacePage ref="page" :api="api" :research-api="researchApi" :demo="demo" :agent="agent"

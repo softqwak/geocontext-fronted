@@ -54,8 +54,8 @@ export function createDemoApi(
         ...store,
         originalBlob: async ref => new Blob([await store.original(ref)]),
         session,
-        async loginAgents() {
-            return [];
+        async agentAvatar() {
+            return null;
         },
         async agents() {
             return { items: [], requests: [], autoTrust: false };

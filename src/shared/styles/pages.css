@@ -117,6 +117,12 @@
 .document-content tr:nth-child(2n) td { background: var(--surface); }
 .document-content img { max-width: 100%; height: auto; }
 .document-content__empty { padding: 24px; text-align: center; color: var(--muted); }
+.document-content__limit {
+    max-width: 780px; margin: 18px auto 0; padding-top: 14px;
+    border-top: 1px solid var(--line-soft);
+    display: grid; gap: 8px; justify-items: center; text-align: center;
+    color: var(--muted); font-size: .92em;
+}
 
 .settings-page__inner { max-width: 1080px; margin: 0 auto; padding: 14px 24px 32px; display: grid; gap: 10px; }
 .settings-page__header { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }

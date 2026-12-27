@@ -103,6 +103,16 @@ test('Search picker shows recent objects first and filters by query', () => {
     assert.deepEqual(pickerGroups(options, 'нет такого'), []);
 });
 
+test('Agent avatar uses an image only when available and falls back to the user icon', async () => {
+    const base = fileURLToPath(new URL('../', import.meta.url));
+    const avatar = await readFile(join(base, 'src/shared/AgentAvatar.vue'), 'utf8');
+    assert.match(avatar, /<img v-if="src" class="agent-avatar__image" :src="src"/);
+    assert.match(avatar, /<Icon v-else name="user"/);
+    const index = await readFile(join(base, 'index.html'), 'utf8');
+    assert.match(index, /fill='%23000000'/);
+    assert.doesNotMatch(index, /%230c6b54/);
+});
+
 test('Theme colors are mixed and readable', () => {
     assert.equal(mixHex('#000000', '#ffffff', 0), '#000000');
     assert.equal(mixHex('#000000', '#ffffff', 1), '#ffffff');

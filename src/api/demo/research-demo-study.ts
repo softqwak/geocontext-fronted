@@ -151,8 +151,8 @@ export function saveStudy(db: Database, study: ResearchStudy, input: StudyInput,
     if (!samePermissions(study.policy.permissions, input.policy.permissions) || study.policy.fixed !== input.policy.fixed) {
         throw new ApiError(422, 'policy_immutable');
     }
-    if (input.questions.length !== 1) {
-        throw new ApiError(422, 'validation_failed', undefined, { questions: 'single_question_required' });
+    if (!input.questions.length) {
+        throw new ApiError(422, 'validation_failed', undefined, { questions: 'questions_required' });
     }
     const existing = new Map(study.questions.map(question => [question.id, question]));
     const inputIds = input.questions.map(question => question.id);

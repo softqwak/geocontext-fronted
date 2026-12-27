@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { useRouter } from 'vue-router';
 import type { Material, ReportDefinition, VersionRef } from '../../api/contract.ts';
-import { dateLabel, indexLabels } from '../../api/contract.ts';
+import { dateLabel } from '../../api/contract.ts';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
 import SchemaReport from '../../features/research/schema/SchemaReport.vue';
 import GeoMap from '../../features/map/GeoMap.vue';
@@ -209,9 +209,6 @@ onUnmounted(() => clearTimeout(copyTimer));
                             <span class="edition-badge">
                                 редакция {{ material.key.version }} из {{ latestVersion }}
                             </span>
-                            <span class="edition-badge" :class="'index-' + material.indexStatus">
-                                {{ indexLabels[material.indexStatus] }}
-                            </span>
                             <span class="edition-badge">{{ dateLabel(material.createdAt) }}</span>
                         </div>
 
@@ -219,7 +216,6 @@ onUnmounted(() => clearTimeout(copyTimer));
 
                         <div class="material-page__attribution">
                             <span class="meta">Формат: {{ material.mediaType || 'текстовый документ' }}</span>
-                            <span v-if="material.indexStatus === 'indexed'" class="meta">Документ доступен для поиска по библиотеке</span>
                         </div>
                     </header>
 
@@ -245,8 +241,6 @@ onUnmounted(() => clearTimeout(copyTimer));
                             <dd>{{ material.key.version }} из {{ latestVersion }}</dd>
                             <dt>Формат</dt>
                             <dd>{{ material.mediaType || 'text/plain' }}</dd>
-                            <dt>Статус индексации</dt>
-                            <dd>{{ indexLabels[material.indexStatus] }}</dd>
                             <dt>Создан</dt>
                             <dd>{{ dateLabel(material.createdAt) }}</dd>
                             <template v-if="text !== undefined">

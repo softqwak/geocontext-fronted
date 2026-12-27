@@ -211,4 +211,6 @@ test('Editor exposes explicit save, discard and three-way leave dialog without a
     assert.match(source, /Продолжить редактирование/);
     assert.match(source, /leaveDiscard/);
     assert.match(source, /leaveSave/);
+    assert.doesNotMatch(source, /achievedView/);
+    assert.match(source, /else tab\.value = 'questions'/);
 });

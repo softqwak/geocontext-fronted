@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import MaterialActions from './MaterialActions.vue';
 import { NButton, NAlert, NModal, NPopover } from 'naive-ui';
 import { ApiError, type GeoContextApi } from '../../api/api.ts';
-import { dateLabel, indexLabels, type Material, type Mode, type VersionRef } from '../../api/contract.ts';
+import { dateLabel, type Material, type Mode, type VersionRef } from '../../api/contract.ts';
 import Icon from '../../shared/Icon.vue';
 import { useRememberedRef, useRememberedScroll } from '../../shared/page-state.ts';
 
@@ -231,25 +231,21 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
             <div v-else class="library-table" role="table" aria-label="Материалы библиотеки">
                 <div class="library-table__head" role="row">
                     <span role="columnheader">Материал</span>
-                    <span role="columnheader">Индексация</span>
                     <span role="columnheader">Добавлен</span>
                     <span role="columnheader">Действия</span>
                 </div>
                 <div v-for="m in shown" :key="m.key.id" class="library-row" role="row">
                     <div class="library-row__main" role="cell">
-                        <button type="button" class="study-title library-row__title"
+                        <button type="button" class="study-title library-row__title" :title="m.name"
                             @click="emit('document', { id: m.key.id, version: currentVersion(m) })">
                             <span class="library-row__icon"><Icon :name="m.kind === 'geojson' ? 'map' : 'file-text'" :size="16" /></span>
-                            <span>{{ m.name }}</span>
+                            <span class="library-row__name">{{ m.name }}</span>
                         </button>
                         <small class="meta library-row__meta">
                             Ред. {{ currentVersion(m) }}, {{ m.kind === 'geojson' ? 'GeoJSON' : 'Документ' }}
                         </small>
                         <p v-if="excerpts" class="library-row__excerpt">{{ excerpts.get(m.key.id) }}</p>
                     </div>
-                    <span class="library-row__cell" role="cell">
-                        <span :class="'index-' + m.indexStatus">{{ indexLabels[m.indexStatus] }}</span>
-                    </span>
                     <time class="library-row__cell library-row__date" role="cell" :datetime="m.createdAt">{{ dateLabel(m.createdAt) }}</time>
                     <div class="library-row__actions" role="cell">
                         <n-button v-if="selected" type="primary" secondary
@@ -257,17 +253,18 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
                             @click="attach({ id: m.key.id, version: currentVersion(m) })">
                             {{ selectedVersion(m.key.id) ? 'Выбрать редакцию' : 'Добавить' }}
                         </n-button>
-                        <button type="button" class="small-btn"
+                        <button type="button" class="small-btn library-row__icon-btn"
+                            :aria-label="'Открыть: ' + m.name" :title="'Открыть: ' + m.name"
                             @click="emit('document', { id: m.key.id, version: currentVersion(m) })">
-                            <Icon name="file-text" :size="13" />Открыть
+                            <Icon name="eye" :size="15" />
                         </button>
                         <n-popover :show="revisionsOpen === m.key.id" trigger="click" placement="bottom-end"
                             :show-arrow="false" raw @update:show="setRevisions(m.key.id, $event)">
                             <template #trigger>
-                                <button type="button" class="small-btn library-row__revisions"
-                                    aria-haspopup="menu" :aria-expanded="revisionsOpen === m.key.id">
-                                    <Icon name="layers" :size="14" />Редакции
-                                    <span class="count">{{ revisions(m).length }}</span>
+                                <button type="button" class="small-btn library-row__revisions library-row__icon-btn"
+                                    aria-haspopup="menu" :aria-expanded="revisionsOpen === m.key.id"
+                                    :aria-label="'Редакции: ' + m.name" :title="'Редакции: ' + m.name + ' (' + revisions(m).length + ')'">
+                                    <Icon name="git-branch" :size="15" />
                                     <Icon name="chevron-down" :size="12" />
                                 </button>
                             </template>

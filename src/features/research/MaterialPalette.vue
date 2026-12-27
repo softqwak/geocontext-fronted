@@ -394,8 +394,7 @@ defineExpose({ refresh: reload, library, counterparties });
                     <div class="palette-item__title">
                         <button type="button" class="link-btn" @click="showPreview(material)">
                             <Icon :name="material.kind === 'geojson' ? 'map' : 'file-text'" :size="14"
-                                class="palette-index-icon"
-                                :class="material.indexStatus === 'indexed' ? 'palette-index-icon--indexed' : 'palette-index-icon--muted'" />
+                                class="palette-index-icon" />
                             {{ material.name }}
                         </button>
                         <span class="palette-item__version">ред. {{ material.version }}</span>
@@ -467,8 +466,7 @@ defineExpose({ refresh: reload, library, counterparties });
                                 <div class="palette-item__title">
                                     <button type="button" class="link-btn" @click="showPreview(material)">
                                         <Icon :name="material.kind === 'geojson' ? 'map' : 'file-text'" :size="14"
-                                            class="palette-index-icon"
-                                            :class="material.indexStatus === 'indexed' ? 'palette-index-icon--indexed' : 'palette-index-icon--muted'" />
+                                            class="palette-index-icon" />
                                         {{ material.name }}
                                     </button>
                                     <span class="palette-item__version">ред. {{ material.version }}</span>

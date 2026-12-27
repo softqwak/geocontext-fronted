@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-    normalizeAgentUrl, readRememberedAgentUrl, rememberAgentUrl, rememberedAgentStorageKey, stateFromAssertion,
+    agentDisplayName, agentHost, clearPendingAgentUrl, composeAgentUrl, forgetAgent,
+    legacyRememberedAgentStorageKey, normalizeAgentUrl, readPendingAgentUrl, readRememberedAgents,
+    rememberAgent, rememberPendingAgentUrl, rememberedAgentsStorageKey, stateFromAssertion,
 } from '../src/features/session/agent-url.ts';
 
 function memoryStorage(initial = {}) {
@@ -10,39 +12,88 @@ function memoryStorage(initial = {}) {
         values,
         getItem(key) { return values.get(key) ?? null; },
         setItem(key, value) { values.set(key, value); },
+        removeItem(key) { values.delete(key); },
     };
 }
 
-test('Agent address is remembered in normalized form and restored on the next login', () => {
+test('Visited agents are kept only in this browser storage, newest first', () => {
     const storage = memoryStorage();
-    rememberAgentUrl(' https://valentinkuzichev.hub.cybercore-hub.ru/ ', storage);
-    assert.equal(storage.values.get(rememberedAgentStorageKey), 'https://valentinkuzichev.hub.cybercore-hub.ru');
-    assert.equal(readRememberedAgentUrl(storage), 'https://valentinkuzichev.hub.cybercore-hub.ru');
+    rememberAgent(' https://kuzichev.qwak.space/ ', storage);
+    rememberAgent('https://acoorok.qwak.space', storage);
+    assert.deepEqual(readRememberedAgents(storage).map(agent => agent.url),
+        ['https://acoorok.qwak.space', 'https://kuzichev.qwak.space']);
+    assert.match(storage.values.get(rememberedAgentsStorageKey), /acoorok\.qwak\.space/);
 
-    rememberAgentUrl('https://another.hub.cybercore-hub.ru', storage);
-    assert.equal(readRememberedAgentUrl(storage), 'https://another.hub.cybercore-hub.ru');
+    rememberAgent({ url: 'https://kuzichev.qwak.space', name: 'Валентин Кузичев' }, storage);
+    const agents = readRememberedAgents(storage);
+    assert.equal(agents[0].url, 'https://kuzichev.qwak.space');
+    assert.equal(agents[0].name, 'Валентин Кузичев');
+    assert.equal(agents.length, 2);
+
+    forgetAgent('https://kuzichev.qwak.space', storage);
+    assert.deepEqual(readRememberedAgents(storage).map(agent => agent.url), ['https://acoorok.qwak.space']);
+    forgetAgent('https://acoorok.qwak.space', storage);
+    assert.deepEqual(readRememberedAgents(storage), []);
 });
 
-test('Invalid or unavailable remembered agent storage is ignored', () => {
+test('Legacy single remembered agent is migrated into the local list', () => {
+    const storage = memoryStorage({ [legacyRememberedAgentStorageKey]: 'https://agent1.localhost/' });
+    assert.deepEqual(readRememberedAgents(storage), [{ url: 'https://agent1.localhost' }]);
+    rememberAgent('https://agent1.localhost', storage);
+    forgetAgent('https://agent1.localhost', storage);
+    assert.deepEqual(readRememberedAgents(storage), []);
+});
+
+test('Invalid or unavailable remembered agents storage is ignored', () => {
+    const storage = memoryStorage({ [rememberedAgentsStorageKey]: 'not-json' });
+    assert.deepEqual(readRememberedAgents(storage), []);
     for (const value of ['', 'not-a-url', 'http://agent1.localhost', 'https://agent1.localhost/path']) {
-        const storage = memoryStorage({ [rememberedAgentStorageKey]: value });
-        assert.equal(readRememberedAgentUrl(storage), undefined, value);
+        const invalid = memoryStorage({ [legacyRememberedAgentStorageKey]: value });
+        assert.deepEqual(readRememberedAgents(invalid), [], value);
     }
-    const storage = memoryStorage({ [rememberedAgentStorageKey]: 'https://valentinkuzichev.hub.cybercore-hub.ru/' });
-    rememberAgentUrl('http://insecure', storage);
-    assert.equal(readRememberedAgentUrl(storage), 'https://valentinkuzichev.hub.cybercore-hub.ru');
-
     const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
-    assert.equal(readRememberedAgentUrl(broken), undefined);
-    assert.doesNotThrow(() => rememberAgentUrl('https://agent1.localhost', broken));
-    assert.equal(readRememberedAgentUrl(undefined), undefined);
-    assert.doesNotThrow(() => rememberAgentUrl('https://agent1.localhost', undefined));
+    assert.deepEqual(readRememberedAgents(broken), []);
+    assert.doesNotThrow(() => rememberAgent('https://agent1.localhost', broken));
+    assert.deepEqual(readRememberedAgents(undefined), []);
+    assert.doesNotThrow(() => rememberAgent('https://agent1.localhost', undefined));
+    assert.deepEqual(readRememberedAgents(memoryStorage({
+        [rememberedAgentsStorageKey]: JSON.stringify([{ url: 'http://insecure' }, { url: 'https://ok.test' }]),
+    })), [{ url: 'https://ok.test' }]);
 });
 
-test('Remembered agent uses the shared HTTPS origin rules', () => {
+test('Agent address is composed from the agent name and server', () => {
+    assert.equal(composeAgentUrl('kuzichev', 'qwak.space'), 'https://kuzichev.qwak.space');
+    assert.equal(composeAgentUrl(' Test ', '.Qwak.Space.'), 'https://test.qwak.space');
+    assert.equal(composeAgentUrl('agent-1', 'hub.cybercore-hub.ru'), 'https://agent-1.hub.cybercore-hub.ru');
+    assert.equal(normalizeAgentUrl('https://agent1.localhost'), 'https://agent1.localhost');
+    for (const [name, server] of [
+        ['', 'qwak.space'], ['kuzichev', ''], ['kuzi.chev', 'qwak.space'], ['https://kuzichev', 'qwak.space'],
+        ['kuzichev', 'https://qwak.space'], ['kuzichev', 'qwak'], ['kuzichev', 'qwak.space/path'],
+        ['-bad', 'qwak.space'], ['bad-', 'qwak.space'], ['bad_name', 'qwak.space'], ['bad name', 'qwak.space'],
+    ]) {
+        assert.equal(composeAgentUrl(name, server), undefined, `${name} @ ${server}`);
+    }
+    for (const value of ['', 'http://agent1.localhost', 'https://user@agent1.localhost',
+        'https://agent1.localhost/path', 'https://agent1.localhost/?x=1', 'https://agent1.localhost/#a',
+        'not-a-url']) {
+        assert.equal(normalizeAgentUrl(value), undefined, value);
+    }
+});
+
+test('Agent display helpers derive a readable name and host', () => {
+    assert.equal(agentHost('https://kuzichev.qwak.space'), 'kuzichev.qwak.space');
+    assert.equal(agentDisplayName({ url: 'https://kuzichev.qwak.space' }), 'kuzichev');
+    assert.equal(agentDisplayName({ url: 'https://kuzichev.qwak.space', name: 'Валентин Кузичев' }), 'Валентин Кузичев');
+});
+
+test('Pending sign-in agent is stored locally and cleared after use', () => {
     const storage = memoryStorage();
-    rememberAgentUrl('https://agent1.localhost', storage);
-    assert.equal(readRememberedAgentUrl(storage), normalizeAgentUrl('https://agent1.localhost'));
+    rememberPendingAgentUrl('https://kuzichev.qwak.space/', storage);
+    assert.equal(readPendingAgentUrl(storage), 'https://kuzichev.qwak.space');
+    clearPendingAgentUrl(storage);
+    assert.equal(readPendingAgentUrl(storage), undefined);
+    assert.equal(storage.values.has('geocontext.login.pending.v1'), false);
+    assert.equal(readPendingAgentUrl(undefined), undefined);
 });
 
 test('State is extracted from the signed payload of VIEWER-ASSERTION/2', () => {

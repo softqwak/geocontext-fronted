@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { NModal } from 'naive-ui';
 import {
-    indexStatusLabels, materialHasNewer, materialKindLabels, versionLabel,
+    materialHasNewer, materialKindLabels, versionLabel,
     type MaterialVersion,
 } from '../../api/research-model.ts';
 import AgentChip from '../../shared/AgentChip.vue';
@@ -56,7 +56,6 @@ function acceptUpdate() {
             </div>
             <div class="material-line__meta">
                 <span>{{ materialKindLabels[material.kind] }}</span>
-                <span v-if="material.indexStatus" :class="'index-' + material.indexStatus">{{ indexStatusLabels[material.indexStatus] }}</span>
                 <AgentChip :agent="material.author" :signature="signature" compact />
                 <PolicyBadge v-if="showPolicy" :policy="material.policy" :rights="material.rights" :status="material.status" compact />
             </div>
